@@ -1,8 +1,11 @@
 const $=id=>document.getElementById(id);
-const HOME='https://duckduckgo.com/';
-let tabs=[],active,nextId=1,history=[],notes=[],task='',running=false,abort,answer;
+const HOME='https://www.bing.com/';
+const load=(k,d)=>{try{return JSON.parse(localStorage[k])??d}catch{return d}};
+let tabs=[],active,nextId=1,history=[],steps=[],task='',running=false,abort,answer,runId=0;
+let notes=load('notes',[]),todos=load('todos',[]),chat=load('chat',[]);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-function log(text,cls='step'){const d=document.createElement('div');d.className=cls;d.textContent=text;$('log').append(d);d.scrollIntoView()}
+function bubble(text,cls){const d=document.createElement('div');d.className=cls;d.textContent=text;$('log').append(d);$('hero').hidden=true;$('scroll').scrollTop=$('scroll').scrollHeight}
+function log(text,cls='step'){chat.push([cls,text]);chat=chat.slice(-200);localStorage.chat=JSON.stringify(chat);bubble(text,cls)}
 
 /* Onglets */
 function safeUrl(u){
@@ -31,18 +34,19 @@ async function settle(){
 
 /* La page convertie en texte : aucune image envoyée au modèle */
 const inPage=(fn,...a)=>active.view.executeJavaScript(`(${fn})(...${JSON.stringify(a)})`,true);
-function snapshot(offset){
-  let n=0;const list=[];
+function snapshot(offset,all){
+  let n=0;const list=[],max=all?350:80,size=all?16000:3000;
   document.querySelectorAll('[data-orion]').forEach(e=>e.removeAttribute('data-orion'));
-  for(const e of document.querySelectorAll('a[href],button,input,textarea,select,[role=button],[role=link],[contenteditable=true]')){
+  for(const e of document.querySelectorAll('a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[onclick],[contenteditable=true]')){
     const r=e.getBoundingClientRect(),s=getComputedStyle(e);
-    if(!r.width||!r.height||s.visibility==='hidden'||e.type==='hidden'||r.bottom<0||r.top>innerHeight*1.5)continue;
+    if(!r.width||!r.height||s.visibility==='hidden'||e.type==='hidden'||(!all&&(r.bottom<0||r.top>innerHeight*1.5)))continue;
     const label=(e.getAttribute('aria-label')||e.innerText||e.placeholder||e.name||e.title||(e.type==='password'?'':e.value)||'').replace(/\s+/g,' ').trim().slice(0,70);
-    e.dataset.orion=++n;list.push(`[${n}] ${e.tagName.toLowerCase()}${e.type?':'+e.type:''} ${label}`);
-    if(n>=90)break;
+    const href=all&&e.tagName==='A'?' -> '+e.href.slice(0,100):'';
+    e.dataset.orion=++n;list.push(`[${n}] ${e.tagName.toLowerCase()}${e.type?':'+e.type:''} ${label}${href}`);
+    if(n>=max)break;
   }
   const text=(document.body?.innerText||'').replace(/\n\s*\n+/g,'\n');
-  return `Titre: ${document.title}\nURL: ${location.href}\nTexte (${offset}/${text.length}):\n${text.slice(offset,offset+3500)}\nÉléments:\n${list.join('\n')}`;
+  return `Titre: ${document.title}\nURL: ${location.href}\nTexte (${offset}/${text.length}):\n${text.slice(offset,offset+size)}\nÉléments:\n${list.join('\n').slice(0,all?14000:6000)}`;
 }
 function info(id){const e=document.querySelector(`[data-orion="${+id}"]`);return e&&{type:e.type,label:(e.innerText||e.value||e.getAttribute('aria-label')||'').slice(0,80),auto:e.autocomplete||''}}
 function click(id){const e=document.querySelector(`[data-orion="${+id}"]`);e.scrollIntoView({block:'center'});e.click()}
@@ -63,7 +67,7 @@ async function guard(id,typing){
   return i;
 }
 async function run(a){
-  let offset=0;
+  let offset=0,all=false;
   switch(a.action){
     case'goto':await active.view.loadURL(safeUrl(a.url)).catch(e=>{if(e.code!=='ERR_ABORTED')throw e});break;
     case'click':{const i=await guard(a.id);
@@ -78,92 +82,141 @@ async function run(a){
     case'scroll':await inPage(d=>scrollBy(0,d*innerHeight*.8),a.direction==='up'?-1:1);break;
     case'back':active.view.goBack();break;
     case'read':offset=+a.offset||0;break;
+    case'inspect':offset=+a.offset||0;all=true;break;
     case'new_tab':newTab(a.url||HOME);break;
     case'switch_tab':show(tabs.find(t=>t.id===+a.tab)||active);break;
     case'close_tab':closeTab(tabs.find(t=>t.id===+a.tab));break;
-    case'note':notes.push(String(a.text).slice(0,500));notes=notes.slice(-30);break;
+    case'note':{const t=String(a.text||'').slice(0,400);if(t&&!notes.some(n=>n.text===t))notes.push({id:Date.now()%1e7,text:t});notes=notes.slice(-80);saveMemory();return'Note enregistrée.'}
+    case'forget':notes=notes.filter(n=>n.id!==+a.id);saveMemory();return'Note supprimée.';
+    case'todo_add':todos.push({id:Date.now()%1e7,text:String(a.text||'').slice(0,300)});todos=todos.slice(-40);saveMemory();return'Tâche ajoutée.';
+    case'todo_done':todos=todos.filter(n=>n.id!==+a.id);saveMemory();return'Tâche terminée.';
     case'wait':await sleep(Math.min(+a.seconds||5,300)*1000);break;
     default:return'Action inconnue.';
   }
   await settle();
-  return`<page>\n${await inPage(snapshot,offset)}\n</page>`;
+  return`<page>\n${await inPage(snapshot,offset,all)}\n</page>`;
 }
 const confirmSubmit=method=>method!=='post'||confirm('Autoriser Orion à envoyer ce formulaire ?');
 
+/* Mémoire : notes et tâches, conservées entre les discussions */
+function saveMemory(){localStorage.notes=JSON.stringify(notes);localStorage.todos=JSON.stringify(todos);renderMemory()}
+function renderMemory(){
+  for(const [box,list,empty] of[['notes',notes,'Rien pour le moment.'],['todos',todos,'Aucune tâche.']]){
+    $(box).textContent=list.length?'':empty;
+    for(const n of list){
+      const row=document.createElement('div'),x=document.createElement('button');
+      row.className='item';row.textContent=n.text;x.textContent='✕';x.title='Supprimer';
+      x.onclick=()=>{notes=notes.filter(i=>i!==n);todos=todos.filter(i=>i!==n);saveMemory()};
+      row.append(x);$(box).append(row);
+    }
+  }
+}
+
 /* Serveur */
-let used=+localStorage.used||0,held=false,release;
+let quota=load('quota',{used:0,limit:1e7,reset:0}),held=false,release;
 const key=()=>ORION_KEY||localStorage.key||'';
+const hour=t=>new Date(t).toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'});
+function count(d){
+  if(d?.limit){quota={used:d.used,limit:d.limit,reset:d.reset};localStorage.quota=JSON.stringify(quota)}
+  const live=Date.now()<quota.reset,used=live?quota.used:0;
+  $('gauge').textContent=`${used.toLocaleString('fr')} / ${quota.limit.toLocaleString('fr')} tokens`+(live?`, remise à zéro à ${hour(quota.reset)}`:'');
+  $('fill').style.width=Math.min(100,used/quota.limit*100)+'%';
+}
 async function api(body){
   const r=await fetch(ORION_URL+'/v1/chat',{method:'POST',signal:abort.signal,
     headers:{Authorization:'Bearer '+key(),'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json();
-  if(!r.ok)throw Object.assign(Error(d.error),{status:r.status});
-  used+=d.tokens||0;localStorage.used=used;count();return d;
+  count(d);
+  if(!r.ok)throw Object.assign(Error(d.error),{status:r.status,reset:d.reset});
+  return d;
 }
-const count=()=>$('gauge').textContent=`${used.toLocaleString('fr')} tokens utilisés (illimité)`;
 
-/* Reprise en main */
-function hold(reason){held=true;$('why').textContent=reason;$('banner').hidden=false;new Notification('Orion vous attend',{body:reason})}
-function resume(){held=false;$('banner').hidden=true;release?.();release=null}
+/* Contrôle : l'aperçu passe en plein écran pendant que l'utilisateur a la main */
+function setBusy(){const stop=running&&!held&&!answer;$('send').textContent=stop?'■':'↑';$('send').title=stop?'Arrêter':'Envoyer';$('status').textContent=held?'En pause':running?'Orion travaille…':''}
+function hold(reason){held=true;$('why').textContent=reason;$('banner').hidden=false;$('stage').classList.add('full');new Notification('Orion vous attend',{body:reason});setBusy()}
+function resume(){held=false;$('banner').hidden=true;$('stage').classList.remove('full');release?.();release=null;setBusy()}
 const human=()=>held&&new Promise(r=>release=r);
 const HANDED='L’utilisateur a pris la main puis te la rend. Page actuelle :\n';
 
 /* Boucle de l'agent : continue jusqu'à done ou Arrêter */
-const persist=()=>localStorage.mission=JSON.stringify({task,notes,history:history.slice(-12)});
+const persist=()=>localStorage.mission=JSON.stringify({task,steps,history:history.slice(-8)});
+const STAYS=['note','forget','todo_add','todo_done','type'];
+const list=a=>a.map(n=>`#${n.id} ${n.text}`).join('\n')||'aucune';
 async function agent(){
-  running=true;abort=new AbortController();
+  const me=++runId,alive=()=>running&&me===runId;
+  running=true;abort=new AbortController();setBusy();
   let errors=0;
-  while(running){
+  while(alive()){
     try{
-      if(held){await human();history.push({role:'user',content:HANDED+await run({action:'read'})})}
-      if(!running)break;
-      let start=Math.max(0,history.length-10);start-=start%2;
-      const recent=history.slice(start).map((m,i,all)=>({role:m.role,content:i<all.length-1?m.content.slice(0,600):m.content}));
-      const head=`MISSION: ${task.slice(0,4000)}\nNOTES:\n${notes.join('\n')}\nOnglets: ${tabs.map(t=>t.id+(t===active?'*':'')).join(', ')}\nDonne la prochaine action.`;
+      if(held){await human();if(!alive())break;history.push({role:'assistant',content:'{"actions":[{"action":"handover"}]}'},{role:'user',content:HANDED+await run({action:'read'})})}
+      const recent=history.slice(-8).map((m,i,all)=>({role:m.role,content:i<all.length-1?m.content.slice(0,400):m.content}));
+      const head=`MISSION: ${task.slice(0,4000)}\nNOTES:\n${list(notes).slice(-5000)}\nTÂCHES À FAIRE:\n${list(todos).slice(-2000)}\n20 DERNIÈRES ÉTAPES:\n${steps.join('\n')||'aucune'}\nOnglets: ${tabs.map(t=>t.id+(t===active?'*':'')).join(', ')}\nDonne les prochaines actions.`;
       const d=await api({messages:[{role:'user',content:head},...recent]});
-      if(!running)break;
-      history.push({role:'assistant',content:d.content});
-      let result;
+      if(!alive())break;
+      let result='',done=false;
       try{
-        const a=JSON.parse(d.content);
-        if(held){await human();result=HANDED+await run({action:'read'})}
-        else{
-          log(`${a.action} : ${a.thought||''}`);
-          if(a.action==='done'){log(a.answer,'bot');break}
-          if(a.action==='handover'){hold(a.reason||'Orion a besoin de vous.');await human();result=HANDED+await run({action:'read'})}
+        for(const a of JSON.parse(d.content).actions){
+          if(!alive())return;
+          if(held){await human();result+=HANDED+await run({action:'read'});break}
+          if(a.action==='done'){log(a.answer||'Terminé.','bot');steps.push('réponse donnée');done=true;break}
+          if(!['note','forget','todo_add','todo_done'].includes(a.action))log(describe(a));
+          let out;
+          if(a.action==='handover'){const why=a.reason||'Orion a besoin de vous.';log(why,'bot');hold(why);await human();if(!alive())return;out=HANDED+await run({action:'read'})}
           else if(a.action==='ask_user'){
-            log(a.question,'bot');new Notification('Orion a une question');$('send').textContent='Répondre';
-            result='Réponse de l’utilisateur : '+await new Promise(r=>answer=r);
-          }else result=await run(a);
+            log(a.question,'bot');new Notification('Orion a une question');
+            const reply=new Promise(r=>answer=r);setBusy();
+            out='Réponse de l’utilisateur : '+await reply;
+          }else out=await run(a);
+          steps.push(`${describe(a)} : ${out.startsWith('<page>')?'ok':out.slice(0,80)}`);
+          result+=out+'\n';
+          if(!STAYS.includes(a.action)||a.submit)break;
         }
-      }catch(e){result='Erreur : '+e.message}
-      history.push({role:'user',content:result});persist();errors=0;
+      }catch(e){result+='Erreur : '+e.message;steps.push('erreur : '+e.message.slice(0,80))}
+      steps=steps.slice(-20);
+      history.push({role:'assistant',content:d.content},{role:'user',content:result||'ok'});history=history.slice(-8);persist();errors=0;
+      if(done)break;
     }catch(e){
-      if(!running)break;
+      if(!alive())break;
       if(e.status===401){log('Clé refusée. Entrez la bonne clé.','bot');$('keybox').hidden=false;break}
-      log('Serveur indisponible, nouvel essai : '+e.message);
+      if(e.status===429){log(`Limite de 10 millions de tokens atteinte. Reprise possible à ${hour(e.reset)}.`,'bot');break}
+      $('status').textContent='Serveur indisponible, nouvel essai…';
       await sleep(Math.min(++errors*5,60)*1000);
     }
   }
-  running=false;answer=null;$('send').textContent='Lancer';
+  if(me!==runId)return;
+  running=false;answer=null;setBusy();
 }
+const NAMES={goto:'Ouvre une page',click:'Clique',type:'Écrit',scroll:'Fait défiler',back:'Revient en arrière',read:'Lit la page',inspect:'Inspecte la page',new_tab:'Ouvre un onglet',switch_tab:'Change d’onglet',close_tab:'Ferme un onglet',wait:'Patiente',handover:'Vous passe la main',ask_user:'Pose une question'};
+const describe=a=>(NAMES[a.action]||a.action)+(a.url?' '+a.url.slice(0,80):a.id?' ['+a.id+']':'');
+
+const TAKE=/(prendre|prends|passe[- ]?moi|donne[- ]?moi|laisse[- ]?moi).{0,15}(contr[ôo]le|la main)/i;
+const BACK=/^\s*(c.?est (bon|fait)|j.?ai (fini|termin[ée])|reprends?|continue|ok|vas[- ]y)\b/i;
+function stop(){running=false;runId++;abort?.abort();answer?.('Arrêt demandé.');answer=null;resume();log('Mission arrêtée.')}
 $('send').onclick=()=>{
-  const v=$('task').value.trim();if(!v)return;
+  const v=$('task').value.trim();
+  if(!v){if(running&&!held&&!answer)stop();return}
   if(!key()){$('keybox').hidden=false;return}
-  if(running&&!answer)return;
-  $('task').value='';log(v,'user');
-  if(answer){answer(v);answer=null;$('send').textContent='Lancer';return}
-  task=task?`${task.slice(-2000)}\nNouvelle demande : ${v}`:v;agent();
+  $('task').value='';grow();log(v,'user');
+  if(TAKE.test(v)){log('Oui, je me mets en pause. Vous avez la main.','bot');hold('Vous avez la main. Orion est en pause.');return}
+  if(held){if(!BACK.test(v))task+=`\nNouvelle demande : ${v}`;log('Je reprends.','bot');resume();return}
+  if(answer){const r=answer;answer=null;r(v);setBusy();return}
+  if(!task)task=v;
+  else{const [base]=task.split('\nNouvelle demande : ');const later=task.slice(base.length).slice(-1500);task=`${base.slice(0,2000)}${later}\nNouvelle demande : ${v}`}
+  persist();
+  if(!running)agent();
 };
-$('task').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('send').click()}};
-$('hand').onclick=()=>hold('Vous avez la main. Orion est en pause.');
+function grow(){const t=$('task');t.style.height='auto';t.style.height=Math.min(t.scrollHeight,180)+'px'}
+$('task').oninput=()=>{grow();if(running&&!held&&!answer){$('send').textContent=$('task').value.trim()?'↑':'■'}};
+$('task').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if($('task').value.trim())$('send').click()}};
 $('resume').onclick=resume;
-$('stop').onclick=()=>{running=false;abort?.abort();answer?.('Arrêt demandé.');resume();log('Mission arrêtée.')};
-$('clear').onclick=()=>{if(running)return;task='';history=[];notes=[];delete localStorage.mission;$('log').textContent=''};
+$('clear').onclick=()=>{if(running)stop();task='';history=[];steps=[];chat=[];delete localStorage.mission;delete localStorage.chat;$('log').textContent='';$('hero').hidden=false};
+$('memory').onclick=()=>$('drawer').hidden=!$('drawer').hidden;
+$('peek').onclick=()=>$('stage').classList.toggle('off');
 $('savekey').onclick=()=>{localStorage.key=$('key').value.trim();$('keybox').hidden=true};
 $('url').onkeydown=e=>{if(e.key==='Enter')try{active.view.loadURL(safeUrl($('url').value))}catch(x){log(x.message)}};
 $('back').onclick=()=>active.view.goBack();
 $('plus').onclick=()=>newTab();
 orion.onOpenTab(u=>{try{newTab(u)}catch(e){log(e.message)}});
-newTab();count();$('keybox').hidden=!!key();
-try{const m=JSON.parse(localStorage.mission);({task,notes,history}=m);log('Mission précédente retrouvée. Écrivez « continue » pour la reprendre.','bot')}catch{}
+newTab();count();renderMemory();setBusy();$('keybox').hidden=!!key();
+for(const [cls,text] of chat)bubble(text,cls);
+({task='',steps=[],history=[]}=load('mission',{}));
