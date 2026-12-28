@@ -1,4 +1,4 @@
-const {app,BrowserWindow,session,powerSaveBlocker,dialog}=require('electron'),path=require('path');
+const {app,BrowserWindow,session,powerSaveBlocker,dialog,nativeTheme,ipcMain,webContents}=require('electron'),path=require('path'),meeting=require('./meeting');
 let win;
 const {autoUpdater}=require('electron-updater');
 /* Mises à jour : vérifiées à chaque démarrage, installées seulement si l'utilisateur accepte */
@@ -20,18 +20,25 @@ function updates(){
   autoUpdater.checkForUpdates().catch(()=>{});
 }
 app.setAppUserModelId('app.orion.agent');
+ipcMain.handle('speak',(e,id,audio)=>{
+  const wc=webContents.fromId(id);
+  return e.sender===win.webContents&&wc?.getType()==='webview'?meeting.speak(wc,audio):0;
+});
 app.whenReady().then(()=>{
   const web=session.fromPartition('persist:web');
+  /* Teams refuse les navigateurs qui s'annoncent comme application */
+  web.setUserAgent(web.getUserAgent().replace(/ (Electron|orion)\/\S+/gi,''));
   web.on('will-download',e=>e.preventDefault());
   web.setPermissionRequestHandler((w,p,cb)=>cb(false));
   powerSaveBlocker.start('prevent-app-suspension');
-  win=new BrowserWindow({width:1400,height:880,minWidth:1000,backgroundColor:'#101a33',icon:path.join(__dirname,process.platform==='win32'?'icon.ico':'icon.png'),autoHideMenuBar:true,
+  win=new BrowserWindow({width:1400,height:880,minWidth:1000,backgroundColor:nativeTheme.shouldUseDarkColors?'#16171a':'#ffffff',icon:path.join(__dirname,process.platform==='win32'?'icon.ico':'icon.png'),autoHideMenuBar:true,
     webPreferences:{preload:path.join(__dirname,'preload.js'),webviewTag:true,backgroundThrottling:false}});
   win.loadFile(path.join(__dirname,'index.html'));
   updates();
 });
 app.on('web-contents-created',(e,wc)=>{
   if(wc.getType()!=='webview')return;
+  meeting.watch(wc);
   wc.setWindowOpenHandler(({url})=>{if(/^https?:/.test(url))win.webContents.send('open-tab',url);return{action:'deny'}});
 });
 app.on('window-all-closed',()=>app.quit());

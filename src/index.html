@@ -1,76 +1,111 @@
 <!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self';style-src 'self' 'unsafe-inline';connect-src https: http://localhost:* http://127.0.0.1:*">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';media-src data:;style-src 'self' 'unsafe-inline';connect-src https: http://localhost:* http://127.0.0.1:*">
 <title>Orion</title><link rel="icon" href="logo.svg"><style>
-:root{color-scheme:dark;--ink:#f3f5ff;--mute:#a7aecb;--glass:rgba(255,255,255,.07);--edge:rgba(255,255,255,.16);--shine:inset 0 1px 0 rgba(255,255,255,.22),0 12px 40px rgba(0,0,0,.35)}
-*{box-sizing:border-box;margin:0}
-body{height:100vh;overflow:hidden;color:var(--ink);font:15px/1.6 "Segoe UI Variable Text","Segoe UI",sans-serif;display:grid;grid-template-columns:240px 1fr;gap:12px;padding:12px;
-  background:radial-gradient(60% 55% at 15% 0,#3b4cc0aa,transparent),radial-gradient(50% 60% at 100% 25%,#8a3fa077,transparent),radial-gradient(70% 55% at 55% 110%,#0f7f8f88,transparent),#090b16}
-.glass{background:var(--glass);border:1px solid var(--edge);box-shadow:var(--shine);backdrop-filter:blur(28px) saturate(180%)}
-button,input,textarea{font:inherit;color:inherit;background:var(--glass);border:1px solid var(--edge);border-radius:14px;padding:8px 14px}
-button{cursor:pointer;transition:background .15s}button:hover{background:rgba(255,255,255,.16)}:focus-visible{outline:2px solid #b7c4ff;outline-offset:1px}
+:root{color-scheme:light dark;
+  --bg:#ffffff;--side:#f6f6f7;--hover:#ececee;--on:#e4e5e9;--line:#e3e4e8;--ink:#1b1d22;--mute:#666b76;--accent:#2f4b8f;--accent-ink:#ffffff;--danger:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#16171a;--side:#1c1d21;--hover:#26282d;--on:#2e3037;--line:#2e3036;--ink:#e8e9ec;--mute:#9a9ea8;--accent:#8fa8e8;--accent-ink:#10131c;--danger:#f2857d}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{height:100vh;overflow:hidden;background:var(--bg);color:var(--ink);font:14px/1.55 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:grid;grid-template:100vh/260px minmax(0,1fr) 353px}
+body:has(#stage.off){grid-template-columns:260px minmax(0,1fr) 0}
+button,input,textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+button{cursor:pointer}button:hover{background:var(--hover)}:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
 [hidden]{display:none!important}
-aside{display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:26px;min-height:0}
-h1{font-size:22px;font-weight:600;margin:0 6px 8px;display:flex;align-items:center;gap:10px}h1 img{width:24px;height:24px}
-#hero img{display:block;width:56px;height:56px;margin:0 auto 14px}
-aside>button{text-align:left}
-.quota{margin-top:auto;font-size:12px;color:var(--mute);padding:0 6px}
-#track{height:4px;background:var(--glass);border-radius:4px;margin-bottom:8px;overflow:hidden}#fill{height:100%;width:0;background:#b7c4ff}
+aside{display:flex;flex-direction:column;gap:8px;padding:14px 10px;background:var(--side);border-right:1px solid var(--line);min-height:0}
+.brand{display:flex;align-items:center;gap:9px;padding:0 8px 8px;font-size:16px;font-weight:600}.brand img{width:18px;height:18px}
+.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}.primary:hover{background:var(--accent);filter:brightness(1.1)}
+#search{background:var(--bg)}
+#convs{flex:1;overflow-y:auto;min-height:0}
+#convs h2{font-size:12px;font-weight:600;color:var(--mute);padding:12px 8px 4px}
+#convs p{color:var(--mute);padding:8px}
+.conv{display:flex;align-items:center;border-radius:8px}.conv:hover{background:var(--hover)}.conv.on{background:var(--on)}
+.conv button{border:0;background:none}
+.conv .name{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:7px 8px}
+.conv .tool{display:none;padding:4px 6px;color:var(--mute)}.conv:hover .tool,.conv:focus-within .tool,.conv .show{display:block}
+.conv .confirm{color:var(--danger);font-weight:600;padding:4px 6px;white-space:nowrap}
+.conv input{width:100%;background:var(--bg);padding:6px 8px}
+nav.menu{display:flex;flex-direction:column;border-top:1px solid var(--line);padding-top:8px}
+nav.menu button{border:0;text-align:left;padding:6px 8px}
+.quota{font-size:12px;color:var(--mute);padding:4px 8px 0}
+#track{height:3px;background:var(--line);border-radius:3px;margin-bottom:6px;overflow:hidden}#fill{height:100%;width:0;background:var(--accent)}
 main{display:flex;flex-direction:column;min-height:0;min-width:0}
-#scroll{flex:1;overflow:auto;padding:24px 16px}
-.col{width:100%;max-width:760px;margin:0 auto}
-#hero{text-align:center;font-size:32px;font-weight:300;margin-top:28vh}
-#log{display:flex;flex-direction:column;gap:14px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
-.user{align-self:flex-end;max-width:80%;padding:10px 18px;border-radius:22px 22px 6px 22px;background:linear-gradient(160deg,rgba(150,170,255,.32),rgba(150,170,255,.14));border:1px solid var(--edge);box-shadow:var(--shine)}
-.bot{padding:2px 4px}
-.bot strong,.title{font-weight:700}.title{display:block;font-size:17px}
-.quote{display:block;border-left:3px solid var(--edge);padding-left:12px;color:var(--mute)}
-code{font-family:Consolas,monospace;background:var(--glass);border-radius:5px;padding:0 4px}
-.step{color:var(--mute);font-size:13px;padding:0 4px;margin:-8px 0}
-#dock{padding:0 16px 6px}
-#status{height:22px;font-size:13px;color:var(--mute);padding-left:18px}
-#composer{display:flex;align-items:flex-end;gap:8px;padding:8px;border-radius:30px}
-#task{flex:1;min-width:0;background:none;border:0;resize:none;outline:0;height:42px}
-#send{width:42px;height:42px;flex:none;border-radius:50%;padding:0;background:var(--ink);color:#090b16;font-weight:700}#send:hover{background:#b7c4ff}
+header{height:52px;flex:none;display:flex;align-items:center;padding:0 24px;border-bottom:1px solid var(--line)}
+#heading{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#scroll{flex:1;overflow:auto;padding:24px}
+.col{width:100%;max-width:740px;margin:0 auto}
+#hero{margin-top:18vh}#hero h2{font-size:24px;font-weight:600;letter-spacing:-.01em}#hero p{color:var(--mute);margin:4px 0 20px}
+.ideas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.ideas button{text-align:left;padding:12px 14px;border-radius:10px}.ideas span{display:block;color:var(--mute);font-size:13px}
+#log{display:flex;flex-direction:column;gap:16px;overflow-wrap:anywhere;user-select:text}
+.user,.bot{white-space:pre-wrap}
+.user{align-self:flex-end;max-width:80%;padding:9px 14px;border-radius:12px;background:var(--side);border:1px solid var(--line)}
+.bot strong,.title{font-weight:700}.title{display:block;font-size:16px}
+.quote{display:block;border-left:3px solid var(--line);padding-left:12px;color:var(--mute)}
+code{font-family:Consolas,monospace;background:var(--side);border-radius:4px;padding:0 4px}
+.activity{font-size:13px;color:var(--mute);border-left:2px solid var(--line);padding-left:12px}
+.activity summary{cursor:pointer}.activity ol{margin:6px 0 0 18px;max-height:220px;overflow:auto}
+#dock{flex:none;padding:0 24px 16px;max-width:788px}
+#status{height:24px;font-size:13px;color:var(--mute)}
+#composer{display:flex;align-items:flex-end;gap:8px;padding:8px;border:1px solid var(--line);border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+#composer:focus-within{border-color:var(--accent)}
+#task{flex:1;min-width:0;border:0;resize:none;outline:0;height:36px;padding:7px 8px}
+#send{width:36px;height:36px;flex:none;padding:0;background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}#send:hover{filter:brightness(1.1)}
 #keybox{display:flex;gap:8px;margin-bottom:8px}#keybox input{flex:1}
-#drawer{position:fixed;z-index:20;left:264px;top:12px;bottom:12px;width:340px;overflow:auto;padding:18px;border-radius:26px;background:rgba(20,24,46,.82)}
-#drawer h2{font-size:16px;margin:6px 0 10px}
-.item{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:8px 0;border-bottom:1px solid var(--edge);font-size:13px}
+.panel{background:var(--side);border-left:1px solid var(--line);overflow:hidden}
+.panel h2{height:52px;display:flex;align-items:center;padding:0 16px;font-size:13px;font-weight:600;border-bottom:1px solid var(--line)}
+#drawer{position:fixed;z-index:20;left:260px;top:0;bottom:0;width:340px;overflow:auto;padding:16px 18px;background:var(--bg);border-right:1px solid var(--line);box-shadow:12px 0 32px rgba(0,0,0,.14)}
+#drawer h2{font-size:14px;margin:18px 0 6px}#closedrawer{float:right}
+.item{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
 .item button{border:0;padding:0 8px;flex:none}
 /* Navigateur : toujours rendu à taille réelle, réduit en aperçu non cliquable */
-#stage{position:fixed;z-index:5;top:16px;right:16px;width:1280px;height:800px;display:flex;flex-direction:column;transform:scale(.2);transform-origin:top right;pointer-events:none;border-radius:40px;overflow:hidden}
+#stage{position:fixed;z-index:5;top:68px;right:16px;width:1280px;height:800px;display:flex;flex-direction:column;transform:scale(.25);transform-origin:top right;pointer-events:none;overflow:hidden;background:var(--side);outline:4px solid var(--line)}
 #stage.off{opacity:0}
-#stage.full{opacity:1;top:88px;left:12px;bottom:12px;right:12px;width:auto;height:auto;transform:none;pointer-events:auto;border-radius:22px;background:#141830}
-#stage.view{opacity:1;top:68px;left:12px;bottom:12px;right:12px;width:auto;height:auto;transform:none;border-radius:22px;background:#141830}
-#close{position:fixed;z-index:30;top:14px;right:16px;background:#242c55}
+#stage.full,#stage.view{opacity:1;left:12px;bottom:12px;right:12px;width:auto;height:auto;transform:none;border:1px solid var(--line);border-radius:12px;outline:0;box-shadow:0 0 0 20px var(--bg)}
+#stage.full{top:76px;pointer-events:auto}#stage.view{top:60px}
+#close{position:fixed;z-index:30;top:12px;right:12px;background:var(--bg)}
 #chrome{display:none;gap:6px;padding:8px;flex-wrap:wrap}#stage.full #chrome{display:flex}
 #tabs{display:flex;gap:4px;width:100%;overflow-x:auto}
-#tabs button{max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}#tabs button.on{background:rgba(255,255,255,.22)}
-#url{flex:1}
+#tabs button{max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}#tabs button.on{background:var(--on)}
+#url{flex:1;background:var(--bg)}
 #views{flex:1;position:relative;background:#fff}
 webview{position:absolute;inset:0;visibility:hidden}webview.on{visibility:visible}
-#banner{position:fixed;z-index:30;top:12px;left:12px;right:12px;height:68px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 20px;border-radius:22px;background:rgba(30,36,72,.9)}
-@media(max-width:1250px){#scroll{padding-top:190px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#banner{position:fixed;z-index:30;top:0;left:0;right:0;height:60px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;background:var(--bg);border-bottom:2px solid var(--accent)}
+@media(max-width:1180px){body,body:has(#stage.off){grid-template-columns:240px minmax(0,1fr) 0}#drawer{left:240px}.panel{visibility:hidden}#stage:not(.full):not(.view){opacity:0}}
 </style></head><body>
-<aside class="glass">
-  <h1><img src="logo.svg" alt=""> Orion</h1>
-  <button id="clear">Nouvelle discussion</button>
-  <button id="memory">Notes et tâches</button>
-  <button id="take">Prendre la main</button>
-  <button id="full">Aperçu en plein écran</button>
-  <button id="peek">Afficher ou masquer l’aperçu</button>
+<aside>
+  <div class="brand"><img src="logo.svg" alt="">Orion</div>
+  <button id="clear" class="primary">Nouvelle discussion</button>
+  <input id="search" type="search" placeholder="Rechercher" aria-label="Rechercher une conversation">
+  <div id="convs"></div>
+  <nav class="menu">
+    <button id="memory">Notes et tâches</button>
+    <button id="take">Prendre la main</button>
+    <button id="full">Agrandir le navigateur</button>
+    <button id="voice">Lire les réponses : non</button>
+    <button id="peek">Afficher ou masquer l’aperçu</button>
+  </nav>
   <div class="quota"><div id="track"><div id="fill"></div></div><span id="gauge"></span></div>
 </aside>
 <main>
-  <div id="scroll"><div class="col"><div id="hero"><img src="logo.svg" alt="">Qu’est-ce que je fais pour vous ?</div><div id="log"></div></div></div>
+  <header><h1 id="heading">Nouvelle discussion</h1></header>
+  <div id="scroll"><div class="col">
+    <div id="hero"><h2>Que puis-je faire pour vous ?</h2><p>Orion navigue sur le web et vous rend le résultat.</p>
+      <div class="ideas">
+        <button data-prompt="Résume mon dernier e-mail">Courrier<span>Résumer le dernier e-mail</span></button>
+        <button data-prompt="Fais une veille sur : ">Veille<span>Rechercher et synthétiser un sujet</span></button>
+        <button data-prompt="Compare les offres pour : ">Comparatif<span>Comparer des offres en ligne</span></button>
+      </div>
+    </div>
+    <div id="log"></div>
+  </div></div>
   <div id="dock" class="col">
     <div id="status" role="status"></div>
     <div id="keybox" hidden><input id="key" type="password" placeholder="Clé d’accès"><button id="savekey">Enregistrer</button></div>
-    <div id="composer" class="glass"><textarea id="task" rows="1" placeholder="Demandez quelque chose à Orion"></textarea><button id="send">↑</button></div>
+    <div id="composer"><textarea id="task" rows="1" placeholder="Demandez quelque chose à Orion"></textarea><button id="send">↑</button></div>
   </div>
 </main>
-<div id="drawer" class="glass" hidden><h2>Ce qu’Orion sait</h2><div id="notes"></div><h2 style="margin-top:22px">Tâches à faire</h2><div id="todos"></div></div>
-<div id="stage" class="glass"><div id="chrome"><nav id="tabs"></nav><button id="back" aria-label="Retour">←</button><input id="url" placeholder="Adresse"><button id="plus">Nouvel onglet</button></div><div id="views"></div></div>
+<div class="panel"><h2>Navigateur</h2></div>
+<div id="drawer" hidden><button id="closedrawer">Fermer</button><h2>Ce qu’Orion sait</h2><div id="notes"></div><h2>Tâches à faire</h2><div id="todos"></div></div>
+<div id="stage"><div id="chrome"><nav id="tabs"></nav><button id="back" aria-label="Retour">←</button><input id="url" placeholder="Adresse"><button id="plus">Nouvel onglet</button></div><div id="views"></div></div>
 <button id="close" hidden>Fermer l’aperçu</button>
-<div id="banner" class="glass" hidden><span id="why"></span><button id="resume">J’ai terminé, reprends</button></div>
+<div id="banner" hidden><span id="why"></span><button id="resume">J’ai terminé, reprends</button></div>
 <script src="config.js"></script><script src="renderer.js"></script></body></html>

@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const HOME='https://www.bing.com/';
 const load=(k,d)=>{try{return JSON.parse(localStorage[k])??d}catch{return d}};
 let tabs=[],active,nextId=1,history=[],steps=[],task='',current='',running=false,abort,answer,runId=0;
-let notes=load('notes',[]),todos=load('todos',[]),chat=load('chat',[]);
+let notes=load('notes',[]),todos=load('todos',[]),chat=[];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 /* Mise en forme des réponses (gras, italique, code, titres, citations), sans innerHTML */
 const MARK=/\*\*\*(?=\S)(.+?\S)\*\*\*|\*\*(?=\S)(.*?\S)\*\*|\*(?=[^\s*])([^*\n]*?[^\s*])\*|`([^`\n]+)`/g;
@@ -27,8 +27,85 @@ function format(el,text){
     if(!m&&i<lines.length-1)el.append('\n');
   });
 }
-function bubble(text,cls){const d=document.createElement('div');d.className=cls;cls==='bot'?format(d,text):d.textContent=text;$('log').append(d);$('hero').hidden=true;$('scroll').scrollTop=$('scroll').scrollHeight}
-function log(text,cls='step'){chat.push([cls,text]);chat=chat.slice(-200);localStorage.chat=JSON.stringify(chat);bubble(text,cls)}
+/* Les étapes consécutives sont regroupées dans un bloc repliable */
+function step(text){
+  let box=$('log').lastElementChild;
+  if(!box?.classList.contains('activity')){
+    box=document.createElement('details');box.className='activity';box.count=0;
+    box.append(document.createElement('summary'),document.createElement('ol'));$('log').append(box);
+  }
+  const [summary,ol]=box.children;let li=ol.lastElementChild;
+  if(li?.dataset.text===text)li.textContent=`${text} × ${++li.dataset.n}`;
+  else{li=document.createElement('li');li.dataset.text=text;li.dataset.n=1;li.textContent=text;ol.append(li)}
+  box.count++;summary.textContent=`${box.count} étape${box.count>1?'s':''} · ${text}`;
+}
+function bubble(text,cls){
+  if(cls==='step')step(text);
+  else{const d=document.createElement('div');d.className=cls;cls==='bot'?format(d,text):d.textContent=text;$('log').append(d)}
+  $('hero').hidden=true;$('scroll').scrollTop=$('scroll').scrollHeight;
+}
+function log(text,cls='step'){
+  chat.push([cls,text]);if(chat.length>200)chat.shift();
+  if(cls==='user'&&!conv.title){conv.title=text.replace(/\s+/g,' ').slice(0,60);$('heading').textContent=conv.title}
+  conv.updated=Date.now();saveConvs();renderConvs();bubble(text,cls);
+}
+
+/* Conversations */
+let convs=load('convs',[]),conv,editing,removing;
+if(!convs.length){
+  const old=load('chat',[]),m=load('mission',{});
+  if(old.length)convs=[{id:Date.now(),title:(old.find(c=>c[0]==='user')?.[1]||'Discussion précédente').slice(0,60),updated:Date.now(),chat:old,...m}];
+}
+function saveConvs(){
+  for(;;)try{localStorage.convs=JSON.stringify(convs);localStorage.conv=conv.id;return}
+  catch{const old=[...convs].sort((a,b)=>a.updated-b.updated).find(c=>c!==conv);if(!old)return;convs=convs.filter(c=>c!==old)}
+}
+function openConv(c){
+  if(running)stop();else if(held)resume();
+  conv=c;chat=c.chat;task=c.task||'';current=c.current||'';steps=c.steps||[];history=c.history||[];
+  $('log').textContent='';$('hero').hidden=!!chat.length;$('heading').textContent=c.title||'Nouvelle discussion';
+  for(const [cls,text] of chat)bubble(text,cls);
+  saveConvs();renderConvs();
+}
+function newConv(){
+  let c=convs.find(x=>!x.chat.length);
+  if(!c){c={id:Date.now(),title:'',updated:Date.now(),chat:[]};convs.push(c)}
+  editing=removing=null;$('search').value='';openConv(c);$('task').focus();
+}
+function deleteConv(c){
+  if(c===conv&&running)stop();
+  convs=convs.filter(x=>x!==c);removing=null;
+  if(c!==conv){saveConvs();renderConvs();return}
+  const next=[...convs].sort((a,b)=>b.updated-a.updated)[0];
+  next?openConv(next):newConv();
+}
+function age(t){
+  const days=Math.round((new Date().setHours(0,0,0,0)-new Date(t).setHours(0,0,0,0))/864e5);
+  return days<=0?'Aujourd’hui':days===1?'Hier':days<7?'7 derniers jours':'Plus ancien';
+}
+function button(label,title,fn,cls=''){const b=document.createElement('button');b.textContent=label;b.title=title;b.className=cls;b.onclick=fn;return b}
+function renderConvs(){
+  if(editing&&$('convs').querySelector('input'))return; /* ne pas interrompre un renommage */
+  const q=$('search').value.trim().toLowerCase();let group='';
+  $('convs').textContent='';
+  for(const c of [...convs].sort((a,b)=>b.updated-a.updated)){
+    if(q&&!`${c.title} ${c.chat.filter(m=>m[0]!=='step').map(m=>m[1]).join(' ')}`.toLowerCase().includes(q))continue;
+    if(age(c.updated)!==group){group=age(c.updated);const h=document.createElement('h2');h.textContent=group;$('convs').append(h)}
+    const row=document.createElement('div');row.className='conv'+(c===conv?' on':'');
+    if(c===editing){
+      const input=document.createElement('input');input.value=c.title;input.maxLength=60;
+      const end=keep=>{if(editing!==c)return;editing=null;if(keep&&input.value.trim())c.title=input.value.trim();if(c===conv)$('heading').textContent=c.title||'Nouvelle discussion';saveConvs();renderConvs()};
+      input.onkeydown=e=>{if(e.key==='Enter'){end(true)}else if(e.key==='Escape')end(false)};
+      input.onblur=()=>end(true);
+      row.append(input);$('convs').append(row);input.focus();input.select();continue;
+    }
+    row.append(button(c.title||'Nouvelle discussion',c.title,()=>{removing=null;if(c!==conv)openConv(c)},'name'));
+    if(c===removing)row.append(button('Supprimer ?','Confirmer la suppression',()=>deleteConv(c),'confirm'),button('✕','Annuler',()=>{removing=null;renderConvs()},'tool show'));
+    else row.append(button('✎','Renommer',()=>{editing=c;removing=null;$('convs').textContent='';renderConvs()},'tool'),button('✕','Supprimer',()=>{removing=c;renderConvs()},'tool'));
+    $('convs').append(row);
+  }
+  if(!$('convs').children.length){const p=document.createElement('p');p.textContent=q?'Aucun résultat.':'';$('convs').append(p)}
+}
 
 /* Onglets */
 function safeUrl(u){
@@ -40,7 +117,7 @@ function safeUrl(u){
 function newTab(url=HOME){
   const view=document.createElement('webview'),btn=document.createElement('button');
   const t={id:nextId++,view,btn,ready:false};
-  view.setAttribute('partition','persist:web');view.setAttribute('allowpopups','');view.src=safeUrl(url);
+  view.setAttribute('partition','persist:web');view.setAttribute('allowpopups','');view.setAttribute('webpreferences','autoplayPolicy=no-user-gesture-required');view.src=safeUrl(url);
   view.addEventListener('dom-ready',()=>t.ready=true);
   view.addEventListener('page-title-updated',e=>btn.textContent=e.title);
   view.addEventListener('did-navigate',e=>{if(t===active)$('url').value=e.url});
@@ -91,6 +168,19 @@ function fill(id,v){
   for(const k of['input','change'])e.dispatchEvent(new Event(k,{bubbles:true}));
 }
 
+/* Voix : synthèse par le serveur (edge-tts) */
+let player;
+async function speak(text,meeting){
+  const r=await fetch(ORION_URL+'/v1/tts',{method:'POST',signal:AbortSignal.timeout(60000),
+    headers:{Authorization:'Bearer '+key(),'Content-Type':'application/json'},body:JSON.stringify({text:text.replace(/[*`#>]/g,'').replace(/https?:\/\/\S+/g,'').slice(0,1000)})});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error);
+  const heard=meeting?await orion.speak(active.view.getWebContentsId(),d.audio):0;
+  player?.pause();player=new Audio('data:audio/mpeg;base64,'+d.audio);player.play().catch(()=>{});
+  return heard;
+}
+function voiceLabel(){$('voice').textContent='Lire les réponses : '+(localStorage.voice?'oui':'non')}
+
 /* Actions */
 
 const secret=i=>i.type==='password'||/cc-|password|one-time-code/.test(i.auto)||/mot de passe|password|cvv|cvc|num[ée]ro de carte|iban|code (de )?(v[ée]rification|s[ée]curit[ée]|secret)|otp/i.test(i.label+' '+i.name);
@@ -103,6 +193,8 @@ async function guard(id){
 async function run(a){
   let offset=0,all=false;
   switch(a.action){
+    case'say':{const t=String(a.text||'').trim().slice(0,1000);if(!t)return'Rien à dire.';
+      return await speak(t,true)?`Dit dans la réunion : « ${t} »`:`Lu sur les haut-parleurs seulement (le micro d’Orion n’est pas actif dans une réunion) : « ${t} »`}
     case'goto':await active.view.loadURL(safeUrl(a.url)).catch(e=>{if(e.code!=='ERR_ABORTED')throw e});break;
     case'click':{await guard(a.id);
       await inPage(click,a.id);break}
@@ -120,7 +212,7 @@ async function run(a){
     case'new_tab':newTab(a.url||HOME);break;
     case'switch_tab':show(tabs.find(t=>t.id===+a.tab)||active);break;
     case'close_tab':closeTab(tabs.find(t=>t.id===+a.tab));break;
-    case'note':{const t=String(a.text||'').slice(0,400);if(/mot de passe|password|\b\d{6,8}\b/i.test(t))return'Refusé : ne jamais noter de secret ou de code.';if(t&&!notes.some(n=>n.text===t))notes.push({id:Date.now()%1e7,text:t});notes=notes.slice(-80);saveMemory();return'Note enregistrée.'}
+    case'note':{const t=String(a.text||'').trim();if(junk(t))return'Refusé : une note est une information durable et courte sur l’utilisateur, pas la demande en cours, une page ou un texte produit.';if(/mot de passe|password|\b\d{6,8}\b/i.test(t))return'Refusé : ne jamais noter de secret ou de code.';if(t&&!notes.some(n=>n.text===t))notes.push({id:Date.now()%1e7,text:t});notes=notes.slice(-80);saveMemory();return'Note enregistrée.'}
     case'forget':notes=notes.filter(n=>n.id!==+a.id);saveMemory();return'Note supprimée.';
     case'todo_add':todos.push({id:Date.now()%1e7,text:String(a.text||'').slice(0,300)});todos=todos.slice(-40);saveMemory();return'Tâche ajoutée.';
     case'todo_done':todos=todos.filter(n=>n.id!==+a.id);saveMemory();return'Tâche terminée.';
@@ -135,6 +227,8 @@ async function run(a){
 }
 
 /* Mémoire : notes et tâches, conservées entre les discussions */
+const junk=t=>t.length>200||/^(l['’]utilisateur (me |m['’])?(demande|a demandé|veut|souhaite|pose)|histoire|résumé|mission|(le|la) (site|page|ton|demande)\b)/i.test(t);
+if(notes.some(n=>junk(n.text))){notes=notes.filter(n=>!junk(n.text));localStorage.notes=JSON.stringify(notes)}
 function saveMemory(){localStorage.notes=JSON.stringify(notes);localStorage.todos=JSON.stringify(todos);renderMemory()}
 function renderMemory(){
   for(const [box,list,empty] of[['notes',notes,'Rien pour le moment.'],['todos',todos,'Aucune tâche.']]){
@@ -175,7 +269,7 @@ const human=()=>held&&new Promise(r=>release=r);
 const HANDED='L’utilisateur a pris la main puis te la rend. Page actuelle :\n';
 
 /* Boucle de l'agent : continue jusqu'à done ou Arrêter */
-const persist=()=>localStorage.mission=JSON.stringify({task,current,steps,history:history.slice(-8)});
+const persist=()=>{Object.assign(conv,{task,current,steps,history:history.slice(-8)});saveConvs()};
 const STAYS=['note','forget','todo_add','todo_done','type'];
 const list=a=>a.map(n=>`#${n.id} ${n.text}`).join('\n')||'aucune';
 /* Anti-boucle : compte les étapes qui n'apportent rien de nouveau */
@@ -223,7 +317,7 @@ async function agent(){
           if(!alive())return;
           if(asked!==current)break;
           if(held){await human();result+=HANDED+await run({action:'read'});break}
-          if(a.action==='done'){log(a.answer||'Terminé.','bot');steps.push('réponse donnée');done=true;break}
+          if(a.action==='done'){log(a.answer||'Terminé.','bot');if(localStorage.voice&&a.answer)speak(a.answer).catch(e=>log('Voix indisponible : '+e.message));steps.push('réponse donnée');done=true;break}
           if(!['note','forget','todo_add','todo_done'].includes(a.action))log(describe(a));
           if(loop.stuck>=FORCE){loop.check('refus','refus');break} /* seul done est encore accepté */
           const target=a.id?await inPage(info,a.id).then(i=>i?i.label+i.href:a.id):'';
@@ -235,6 +329,7 @@ async function agent(){
             const reply=new Promise(r=>answer=r);setBusy();
             out='Réponse de l’utilisateur : '+await reply;
           }else out=await run(a);
+          if(!alive())return;
           let n=0;
           if(a.action==='handover'||a.action==='ask_user')loop=guardLoop();
           else n=loop.check(sig,out);
@@ -243,7 +338,8 @@ async function agent(){
           if(n>=WARN){result+='ATTENTION : cette action n’apporte rien de nouveau. Ne la refais pas. Choisis un autre élément, inspect, goto, ou réponds par done.\n';break}
           if(!STAYS.includes(a.action)||a.submit)break;
         }
-      }catch(e){result+='Erreur : '+e.message;steps.push('erreur : '+e.message.slice(0,80));loop.check('erreur|'+e.message,'erreur '+e.message)}
+      }catch(e){if(!alive())return;result+='Erreur : '+e.message;steps.push('erreur : '+e.message.slice(0,80));loop.check('erreur|'+e.message,'erreur '+e.message)}
+      if(!alive())return;
       if(!done&&loop.stuck>=FORCE)result+='Boucle détectée.';
       steps=steps.slice(-20);
       history.push({role:'assistant',content:done?'{"actions":[{"action":"done"}]}':d.content},{role:'user',content:result||'ok'});history=history.slice(-8);
@@ -262,14 +358,14 @@ async function agent(){
   if(me!==runId)return;
   running=false;answer=null;setBusy();
 }
-const NAMES={goto:'Ouvre une page',click:'Clique',type:'Écrit',scroll:'Fait défiler',back:'Revient en arrière',read:'Lit la page',inspect:'Inspecte la page',new_tab:'Ouvre un onglet',switch_tab:'Change d’onglet',close_tab:'Ferme un onglet',wait:'Patiente',handover:'Vous passe la main',ask_user:'Pose une question'};
-const describe=a=>(NAMES[a.action]||a.action)+(a.url?' '+a.url.slice(0,80):a.id?' ['+a.id+']':'');
+const NAMES={goto:'Ouvre une page',click:'Clique',type:'Écrit',scroll:'Fait défiler',back:'Revient en arrière',read:'Lit la page',inspect:'Inspecte la page',say:'Parle',new_tab:'Ouvre un onglet',switch_tab:'Change d’onglet',close_tab:'Ferme un onglet',wait:'Patiente',handover:'Vous passe la main',ask_user:'Pose une question'};
+const describe=a=>(NAMES[a.action]||a.action)+(a.action==='say'?' : '+String(a.text).slice(0,200):a.url?' '+a.url.slice(0,80):a.id?' ['+a.id+']':'');
 
 const TAKE=/(prendre|prends|passe|donne|laisse|rends)[- ]?(moi)?\b.{0,25}(contr[ôo]le|la main|acc[èe]s (à|a) la (fen[êe]tre|page))|laisse[- ]?moi (inter+[ea]?agir|faire|me connecter|taper|saisir|cliquer|[ée]crire)|je (vais|veux|peux) (me connecter|le faire|taper|saisir).{0,20}(seule?|moi[- ]m[êe]me)|je (prends|reprends) la main/i;
 /* Message entier seulement : « c'est bon, donne-moi le code » est une nouvelle demande */
 const BACK=/^\s*(c.?est (bon|fait)|j.?ai (fini|termin[ée])|reprends?|continue|ok|vas[- ]y)\s*[.!]*\s*$/i;
 function takeOver(){log('Vous avez la main.','bot');hold('Vous avez la main. Orion est en pause.')}
-function stop(){running=false;runId++;abort?.abort();answer?.('Arrêt demandé.');answer=null;resume();log('Mission arrêtée.')}
+function stop(){player?.pause();running=false;runId++;abort?.abort();answer?.('Arrêt demandé.');answer=null;resume();log('Mission arrêtée.')}
 $('send').onclick=()=>{
   const v=$('task').value.trim();
   if(!v){if(running&&!held&&!answer)stop();return}
@@ -288,12 +384,17 @@ $('task').oninput=()=>{grow();if(running&&!held&&!answer){$('send').textContent=
 $('task').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if($('task').value.trim())$('send').click()}};
 $('resume').onclick=resume;
 $('take').onclick=()=>{if(!held)takeOver()};
-$('clear').onclick=()=>{if(running)stop();task=current='';history=[];steps=[];chat=[];delete localStorage.mission;delete localStorage.chat;$('log').textContent='';$('hero').hidden=false};
+$('clear').onclick=newConv;
+$('search').oninput=()=>renderConvs();
+for(const b of document.querySelectorAll('[data-prompt]'))b.onclick=()=>{$('task').value=b.dataset.prompt;grow();$('task').focus()};
+$('voice').onclick=()=>{localStorage.voice=localStorage.voice?'':'1';if(!localStorage.voice)player?.pause();voiceLabel()};
+voiceLabel();
+$('closedrawer').onclick=()=>$('drawer').hidden=true;
 $('memory').onclick=()=>$('drawer').hidden=!$('drawer').hidden;
 function peekFull(on){$('stage').classList.toggle('view',on);$('close').hidden=!on}
 $('full').onclick=()=>{if(!held)peekFull(true)};
 $('close').onclick=()=>peekFull(false);
-addEventListener('keydown',e=>{if(e.key==='Escape')peekFull(false)});
+addEventListener('keydown',e=>{if(e.key==='Escape'){peekFull(false);$('drawer').hidden=true}});
 $('peek').onclick=()=>$('stage').classList.toggle('off');
 $('savekey').onclick=()=>{localStorage.key=$('key').value.trim();$('keybox').hidden=true};
 $('url').onkeydown=e=>{if(e.key==='Enter')try{active.view.loadURL(safeUrl($('url').value))}catch(x){log(x.message)}};
@@ -301,5 +402,5 @@ $('back').onclick=()=>active.view.goBack();
 $('plus').onclick=()=>newTab();
 orion.onOpenTab(u=>{try{newTab(u)}catch(e){log(e.message)}});
 newTab();count();renderMemory();setBusy();$('keybox').hidden=!!key();
-for(const [cls,text] of chat)bubble(text,cls);
-({task='',current='',steps=[],history=[]}=load('mission',{}));
+openConv(convs.find(c=>c.id===+localStorage.conv)||convs[0]||{id:Date.now(),title:'',updated:Date.now(),chat:[]});
+if(!convs.includes(conv)){convs.push(conv);saveConvs();renderConvs()}

@@ -1,14 +1,14 @@
 const http=require('http'),fs=require('fs'),path=require('path');
 const PORT=8787,LMS='http://127.0.0.1:1234/v1/chat/completions';
 const MAX=50,PARALLEL=+process.env.PARALLEL||1;
-const crypto=require('crypto');
+const crypto=require('crypto'),{execFile}=require('child_process');
 const KEY=fs.readFileSync(path.join(__dirname,'cle.txt'),'utf8').trim();
 if(KEY.length<32)throw Error('cle.txt invalide');
 const hash=s=>crypto.createHash('sha256').update(s).digest();
 const authorized=req=>crypto.timingSafeEqual(hash(req.headers.authorization||''),hash('Bearer '+KEY));
 const file=n=>path.join(__dirname,n);
 const SYSTEM=fs.readFileSync(file('system-prompt.txt'),'utf8');
-const act={type:'object',properties:{action:{type:'string',enum:['goto','click','type','scroll','back','read','inspect','new_tab','switch_tab','close_tab','note','forget','todo_add','todo_done','wait','ask_user','handover','done']},
+const act={type:'object',properties:{action:{type:'string',enum:['goto','click','type','scroll','back','read','inspect','new_tab','switch_tab','close_tab','note','forget','todo_add','todo_done','say','wait','ask_user','handover','done']},
   url:{type:'string'},id:{type:'integer'},text:{type:'string'},submit:{type:'boolean'},direction:{type:'string'},offset:{type:'integer'},tab:{type:'integer'},seconds:{type:'integer'},question:{type:'string'},reason:{type:'string'},answer:{type:'string'}},required:['action']};
 const schema={type:'object',properties:{pensee:{type:'string',maxLength:300},actions:{type:'array',items:act,minItems:1,maxItems:5}},required:['pensee','actions']};
 
@@ -41,11 +41,28 @@ async function generate(messages,ip){
   const u=account(ip);u.used+=d.usage?.total_tokens||0;fs.writeFileSync(file('usage.json'),JSON.stringify(usage));
   return{content:raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1),...quota(u)};
 }
+/* Synthèse vocale : edge-tts (le texte est envoyé au service vocal de Microsoft) */
+const VOICE=process.env.VOICE||'fr-FR-DeniseNeural';
+let speaking=0;
+function tts(text){
+  const out=file(`voix-${crypto.randomUUID()}.mp3`);
+  return new Promise((ok,ko)=>execFile('python',['-m','edge_tts','--voice',VOICE,'--text='+text,'--write-media',out],{timeout:45000,windowsHide:true},
+    e=>{try{if(e)throw e;ok(fs.readFileSync(out).toString('base64'))}catch(x){ko(x)}finally{fs.rm(out,{force:true},()=>{})}}));
+}
 http.createServer(async(req,res)=>{
   const send=(c,o)=>{res.writeHead(c,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type,Authorization'});res.end(JSON.stringify(o))};
   try{
     if(req.method==='OPTIONS')return send(200,{});
     if(!authorized(req))return send(401,{error:'Clé refusée'});
+    if(req.url==='/v1/tts'&&req.method==='POST'){
+      if(speaking>=3)return send(503,{error:'Voix occupée'});
+      let body='';
+      for await(const c of req){body+=c;if(body.length>10000)return send(413,{error:'Texte trop long'})}
+      const text=String(JSON.parse(body).text||'').trim().slice(0,1000);
+      if(!text)return send(400,{error:'Texte vide'});
+      speaking++;
+      try{return send(200,{audio:await tts(text)})}finally{speaking--}
+    }
     if(req.url!=='/v1/chat'||req.method!=='POST')return send(404,{error:'Introuvable'});
     const ip=ipOf(req),u=account(ip);
     if(u.used>=LIMIT)return send(429,{error:'Limite de tokens atteinte',...quota(u)});

@@ -8,6 +8,11 @@ where node >nul 2>&1 || winget install -e --id OpenJS.NodeJS.LTS
 where tailscale >nul 2>&1 || winget install -e --id Tailscale.Tailscale
 where node >nul 2>&1 || (echo Fermez cette fenetre et relancez le fichier. & pause & exit /b 1)
 
+echo --- Voix ---
+where python >nul 2>&1 || winget install -e --id Python.Python.3.12
+python -c "import edge_tts" >nul 2>&1 || python -m pip install edge-tts
+python -c "import edge_tts" >nul 2>&1 || echo Voix indisponible : installez Python puis relancez. Le reste fonctionne.
+
 echo --- Modele ---
 lms server start --port 1234
 rem Cherche le nom exact du Qwen 3.5 9B Uncensored deja telecharge : aucune liste a choisir
