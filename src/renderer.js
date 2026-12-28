@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
 const HOME='https://www.bing.com/';
 const load=(k,d)=>{try{return JSON.parse(localStorage[k])??d}catch{return d}};
-let tabs=[],active,nextId=1,history=[],steps=[],task='',running=false,abort,answer,runId=0;
+let tabs=[],active,nextId=1,history=[],steps=[],task='',current='',running=false,abort,answer,runId=0;
 let notes=load('notes',[]),todos=load('todos',[]),chat=load('chat',[]);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function bubble(text,cls){const d=document.createElement('div');d.className=cls;d.textContent=text;$('log').append(d);$('hero').hidden=true;$('scroll').scrollTop=$('scroll').scrollHeight}
@@ -35,7 +35,7 @@ async function settle(){
 /* La page convertie en texte : aucune image envoyée au modèle */
 const inPage=(fn,...a)=>active.view.executeJavaScript(`(${fn})(...${JSON.stringify(a)})`,true);
 function snapshot(offset,all){
-  let n=0;const list=[],max=all?350:80,size=all?16000:3000;
+  let n=0;const list=[],max=all?350:80,size=all?10000:3000;
   document.querySelectorAll('[data-orion]').forEach(e=>e.removeAttribute('data-orion'));
   for(const e of document.querySelectorAll('a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[onclick],[contenteditable=true]')){
     const r=e.getBoundingClientRect(),s=getComputedStyle(e);
@@ -46,7 +46,7 @@ function snapshot(offset,all){
     if(n>=max)break;
   }
   const text=(document.body?.innerText||'').replace(/\n\s*\n+/g,'\n');
-  return `Titre: ${document.title}\nURL: ${location.href}\nTexte (${offset}/${text.length}):\n${text.slice(offset,offset+size)}\nÉléments:\n${list.join('\n').slice(0,all?14000:6000)}`;
+  return `Titre: ${document.title}\nURL: ${location.href}\nTexte (${offset}/${text.length}):\n${text.slice(offset,offset+size)}\nÉléments:\n${list.join('\n').slice(0,all?10000:6000)}`;
 }
 function info(id){const e=document.querySelector(`[data-orion="${+id}"]`);return e&&{type:e.type,label:(e.innerText||e.value||e.getAttribute('aria-label')||'').slice(0,80),auto:e.autocomplete||''}}
 function click(id){const e=document.querySelector(`[data-orion="${+id}"]`);e.scrollIntoView({block:'center'});e.click()}
@@ -133,13 +133,13 @@ async function api(body){
 
 /* Contrôle : l'aperçu passe en plein écran pendant que l'utilisateur a la main */
 function setBusy(){const stop=running&&!held&&!answer;$('send').textContent=stop?'■':'↑';$('send').title=stop?'Arrêter':'Envoyer';$('status').textContent=held?'En pause':running?'Orion travaille…':''}
-function hold(reason){held=true;$('why').textContent=reason;$('banner').hidden=false;$('stage').classList.add('full');new Notification('Orion vous attend',{body:reason});setBusy()}
+function hold(reason){held=true;peekFull(false);$('why').textContent=reason;$('banner').hidden=false;$('stage').classList.add('full');new Notification('Orion vous attend',{body:reason});setBusy()}
 function resume(){held=false;$('banner').hidden=true;$('stage').classList.remove('full');release?.();release=null;setBusy()}
 const human=()=>held&&new Promise(r=>release=r);
 const HANDED='L’utilisateur a pris la main puis te la rend. Page actuelle :\n';
 
 /* Boucle de l'agent : continue jusqu'à done ou Arrêter */
-const persist=()=>localStorage.mission=JSON.stringify({task,steps,history:history.slice(-8)});
+const persist=()=>localStorage.mission=JSON.stringify({task,current,steps,history:history.slice(-8)});
 const STAYS=['note','forget','todo_add','todo_done','type'];
 const list=a=>a.map(n=>`#${n.id} ${n.text}`).join('\n')||'aucune';
 async function agent(){
@@ -150,13 +150,19 @@ async function agent(){
     try{
       if(held){await human();if(!alive())break;history.push({role:'assistant',content:'{"actions":[{"action":"handover"}]}'},{role:'user',content:HANDED+await run({action:'read'})})}
       const recent=history.slice(-8).map((m,i,all)=>({role:m.role,content:i<all.length-1?m.content.slice(0,400):m.content}));
-      const head=`MISSION: ${task.slice(0,4000)}\nNOTES:\n${list(notes).slice(-5000)}\nTÂCHES À FAIRE:\n${list(todos).slice(-2000)}\n20 DERNIÈRES ÉTAPES:\n${steps.join('\n')||'aucune'}\nOnglets: ${tabs.map(t=>t.id+(t===active?'*':'')).join(', ')}\nDonne les prochaines actions.`;
-      const d=await api({messages:[{role:'user',content:head},...recent]});
+      const asked=current;
+      const talk=chat.filter(c=>c[0]!=='step').slice(-7).map(([c,t])=>`${c==='user'?'Utilisateur':'Orion'} : ${t.slice(0,c==='user'?500:900)}`).join('\n');
+      const head=`DISCUSSION RÉCENTE:\n${talk}\nNOTES:\n${list(notes).slice(-5000)}\nTÂCHES À FAIRE:\n${list(todos).slice(-2000)}\n20 DERNIÈRES ÉTAPES:\n${steps.join('\n')||'aucune'}\nOnglets: ${tabs.map(t=>t.id+(t===active?'*':'')).join(', ')}`;
+      const messages=[{role:'user',content:head},...recent],last=messages.at(-1);
+      messages[messages.length-1]={role:'user',content:`${last.content}\n\nMISSION: ${task.slice(0,2000)}\nDERNIER MESSAGE DE L’UTILISATEUR (prioritaire) : ${current.slice(0,2000)}\nRéponds à ce dernier message. Donne les prochaines actions.`};
+      const d=await api({messages});
       if(!alive())break;
+      if(asked!==current)continue; /* nouveau message reçu pendant la génération */
       let result='',done=false;
       try{
         for(const a of JSON.parse(d.content).actions){
           if(!alive())return;
+          if(asked!==current)break;
           if(held){await human();result+=HANDED+await run({action:'read'});break}
           if(a.action==='done'){log(a.answer||'Terminé.','bot');steps.push('réponse donnée');done=true;break}
           if(!['note','forget','todo_add','todo_done'].includes(a.action))log(describe(a));
@@ -173,8 +179,8 @@ async function agent(){
         }
       }catch(e){result+='Erreur : '+e.message;steps.push('erreur : '+e.message.slice(0,80))}
       steps=steps.slice(-20);
-      history.push({role:'assistant',content:d.content},{role:'user',content:result||'ok'});history=history.slice(-8);persist();errors=0;
-      if(done)break;
+      history.push({role:'assistant',content:done?'{"actions":[{"action":"done"}]}':d.content},{role:'user',content:result||'ok'});history=history.slice(-8);persist();errors=0;
+      if(done&&asked===current)break;
     }catch(e){
       if(!alive())break;
       if(e.status===401){log('Clé refusée. Entrez la bonne clé.','bot');$('keybox').hidden=false;break}
@@ -198,10 +204,10 @@ $('send').onclick=()=>{
   if(!key()){$('keybox').hidden=false;return}
   $('task').value='';grow();log(v,'user');
   if(TAKE.test(v)){log('Oui, je me mets en pause. Vous avez la main.','bot');hold('Vous avez la main. Orion est en pause.');return}
-  if(held){if(!BACK.test(v))task+=`\nNouvelle demande : ${v}`;log('Je reprends.','bot');resume();return}
+  if(held){if(!BACK.test(v))current=v;log('Je reprends.','bot');resume();return}
   if(answer){const r=answer;answer=null;r(v);setBusy();return}
-  if(!task)task=v;
-  else{const [base]=task.split('\nNouvelle demande : ');const later=task.slice(base.length).slice(-1500);task=`${base.slice(0,2000)}${later}\nNouvelle demande : ${v}`}
+  current=v;
+  if(!running){task=v;history=[];steps=steps.slice(-20)}
   persist();
   if(!running)agent();
 };
@@ -209,8 +215,12 @@ function grow(){const t=$('task');t.style.height='auto';t.style.height=Math.min(
 $('task').oninput=()=>{grow();if(running&&!held&&!answer){$('send').textContent=$('task').value.trim()?'↑':'■'}};
 $('task').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if($('task').value.trim())$('send').click()}};
 $('resume').onclick=resume;
-$('clear').onclick=()=>{if(running)stop();task='';history=[];steps=[];chat=[];delete localStorage.mission;delete localStorage.chat;$('log').textContent='';$('hero').hidden=false};
+$('clear').onclick=()=>{if(running)stop();task=current='';history=[];steps=[];chat=[];delete localStorage.mission;delete localStorage.chat;$('log').textContent='';$('hero').hidden=false};
 $('memory').onclick=()=>$('drawer').hidden=!$('drawer').hidden;
+function peekFull(on){$('stage').classList.toggle('view',on);$('close').hidden=!on}
+$('full').onclick=()=>{if(!held)peekFull(true)};
+$('close').onclick=()=>peekFull(false);
+addEventListener('keydown',e=>{if(e.key==='Escape')peekFull(false)});
 $('peek').onclick=()=>$('stage').classList.toggle('off');
 $('savekey').onclick=()=>{localStorage.key=$('key').value.trim();$('keybox').hidden=true};
 $('url').onkeydown=e=>{if(e.key==='Enter')try{active.view.loadURL(safeUrl($('url').value))}catch(x){log(x.message)}};
@@ -219,4 +229,4 @@ $('plus').onclick=()=>newTab();
 orion.onOpenTab(u=>{try{newTab(u)}catch(e){log(e.message)}});
 newTab();count();renderMemory();setBusy();$('keybox').hidden=!!key();
 for(const [cls,text] of chat)bubble(text,cls);
-({task='',steps=[],history=[]}=load('mission',{}));
+({task='',current='',steps=[],history=[]}=load('mission',{}));

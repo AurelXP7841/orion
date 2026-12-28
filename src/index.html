@@ -36,6 +36,8 @@ main{display:flex;flex-direction:column;min-height:0;min-width:0}
 #stage{position:fixed;z-index:5;top:16px;right:16px;width:1280px;height:800px;display:flex;flex-direction:column;transform:scale(.2);transform-origin:top right;pointer-events:none;border-radius:40px;overflow:hidden}
 #stage.off{opacity:0}
 #stage.full{opacity:1;top:88px;left:12px;bottom:12px;right:12px;width:auto;height:auto;transform:none;pointer-events:auto;border-radius:22px;background:#141830}
+#stage.view{opacity:1;top:68px;left:12px;bottom:12px;right:12px;width:auto;height:auto;transform:none;border-radius:22px;background:#141830}
+#close{position:fixed;z-index:30;top:14px;right:16px;background:#242c55}
 #chrome{display:none;gap:6px;padding:8px;flex-wrap:wrap}#stage.full #chrome{display:flex}
 #tabs{display:flex;gap:4px;width:100%;overflow-x:auto}
 #tabs button{max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}#tabs button.on{background:rgba(255,255,255,.22)}
@@ -50,6 +52,7 @@ webview{position:absolute;inset:0;visibility:hidden}webview.on{visibility:visibl
   <h1>Orion</h1>
   <button id="clear">Nouvelle discussion</button>
   <button id="memory">Notes et tâches</button>
+  <button id="full">Aperçu en plein écran</button>
   <button id="peek">Afficher ou masquer l’aperçu</button>
   <div class="quota"><div id="track"><div id="fill"></div></div><span id="gauge"></span></div>
 </aside>
@@ -63,5 +66,6 @@ webview{position:absolute;inset:0;visibility:hidden}webview.on{visibility:visibl
 </main>
 <div id="drawer" class="glass" hidden><h2>Ce qu’Orion sait</h2><div id="notes"></div><h2 style="margin-top:22px">Tâches à faire</h2><div id="todos"></div></div>
 <div id="stage" class="glass"><div id="chrome"><nav id="tabs"></nav><button id="back" aria-label="Retour">←</button><input id="url" placeholder="Adresse"><button id="plus">Nouvel onglet</button></div><div id="views"></div></div>
+<button id="close" hidden>Fermer l’aperçu</button>
 <div id="banner" class="glass" hidden><span id="why"></span><button id="resume">J’ai terminé, reprends</button></div>
 <script src="config.js"></script><script src="renderer.js"></script></body></html>
