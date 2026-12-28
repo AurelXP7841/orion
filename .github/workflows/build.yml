@@ -1,0 +1,29 @@
+name: Construire l'installateur
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/**', 'package.json']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Integrer les reglages secrets
+        shell: bash
+        env:
+          URL: ${{ secrets.ORION_URL }}
+          KEY: ${{ secrets.ORION_KEY }}
+        run: |
+          URL=${URL%/}
+          [[ "$URL" =~ ^https://[A-Za-z0-9.-]+\.ts\.net$ ]] || { echo "::error::Secret ORION_URL absent ou invalide"; exit 1; }
+          [[ "$KEY" =~ ^[a-f0-9]*$ ]] || { echo "::error::Secret ORION_KEY invalide"; exit 1; }
+          echo "window.ORION_URL='$URL';window.ORION_KEY='$KEY';" > src/config.js
+          npm version "1.0.${{ github.run_number }}" --no-git-tag-version
+      - run: npm install
+      - run: npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
