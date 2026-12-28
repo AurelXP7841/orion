@@ -10,7 +10,7 @@ const file=n=>path.join(__dirname,n);
 const SYSTEM=fs.readFileSync(file('system-prompt.txt'),'utf8');
 const act={type:'object',properties:{action:{type:'string',enum:['goto','click','type','scroll','back','read','inspect','new_tab','switch_tab','close_tab','note','forget','todo_add','todo_done','wait','ask_user','handover','done']},
   url:{type:'string'},id:{type:'integer'},text:{type:'string'},submit:{type:'boolean'},direction:{type:'string'},offset:{type:'integer'},tab:{type:'integer'},seconds:{type:'integer'},question:{type:'string'},reason:{type:'string'},answer:{type:'string'}},required:['action']};
-const schema={type:'object',properties:{actions:{type:'array',items:act,minItems:1,maxItems:5}},required:['actions']};
+const schema={type:'object',properties:{pensee:{type:'string',maxLength:300},actions:{type:'array',items:act,minItems:1,maxItems:5}},required:['pensee','actions']};
 
 /* Limite : 10 millions de tokens par IP et par tranche de 5 h */
 const LIMIT=10_000_000,SPAN=5*3600*1000;
@@ -30,7 +30,7 @@ async function slot(job){
 }
 async function generate(messages,ip){
   const r=await fetch(LMS,{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(300000),
-    body:JSON.stringify({model:'orion',temperature:0.3,max_tokens:2500,stream:false,
+    body:JSON.stringify({model:'orion',temperature:0.4,top_p:0.8,top_k:20,max_tokens:2500,stream:false,
       reasoning_effort:'none',chat_template_kwargs:{enable_thinking:false},
       response_format:{type:'json_schema',json_schema:{name:'action',schema}},
       messages:[{role:'system',content:SYSTEM},...messages]})});

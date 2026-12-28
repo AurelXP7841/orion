@@ -33,11 +33,14 @@ async function settle(){
 }
 
 /* La page convertie en texte : aucune image envoyée au modèle */
-const inPage=(fn,...a)=>active.view.executeJavaScript(`(${fn})(...${JSON.stringify(a)})`,true);
+/* Le document et ses cadres lisibles (les webmails y affichent souvent les messages) */
+function docs(d=document){const all=[d];for(const f of d.querySelectorAll('iframe,frame'))try{if(f.contentDocument?.body&&f.getBoundingClientRect().width)all.push(...docs(f.contentDocument))}catch{}return all}
+function find(id){for(const d of docs()){const e=d.querySelector(`[data-orion="${+id}"]`);if(e)return e}}
+const inPage=(fn,...a)=>active.view.executeJavaScript(`(()=>{${docs};${find};return(${fn})(...${JSON.stringify(a)})})()`,true);
 function snapshot(offset,all){
-  let n=0;const list=[],max=all?350:80,size=all?10000:3000;
-  document.querySelectorAll('[data-orion]').forEach(e=>e.removeAttribute('data-orion'));
-  for(const e of document.querySelectorAll('a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[onclick],[contenteditable=true]')){
+  let n=0;const list=[],max=all?350:80,size=all?10000:5000,frames=docs();
+  frames.forEach(d=>d.querySelectorAll('[data-orion]').forEach(e=>e.removeAttribute('data-orion')));
+  for(const e of frames.flatMap(d=>[...d.querySelectorAll('tr[id],li[id],[role=row],[role=option],[tabindex="0"],a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[onclick],[contenteditable=true]')])){
     const r=e.getBoundingClientRect(),s=getComputedStyle(e);
     if(!r.width||!r.height||s.visibility==='hidden'||e.type==='hidden'||(!all&&(r.bottom<0||r.top>innerHeight*1.5)))continue;
     const label=(e.getAttribute('aria-label')||e.innerText||e.placeholder||e.name||e.title||(e.type==='password'?'':e.value)||'').replace(/\s+/g,' ').trim().slice(0,70);
@@ -45,37 +48,51 @@ function snapshot(offset,all){
     e.dataset.orion=++n;list.push(`[${n}] ${e.tagName.toLowerCase()}${e.type?':'+e.type:''} ${label}${href}`);
     if(n>=max)break;
   }
-  const text=(document.body?.innerText||'').replace(/\n\s*\n+/g,'\n');
+  const text=frames.map(d=>d.body?.innerText||'').join('\n').replace(/\n\s*\n+/g,'\n');
   return `Titre: ${document.title}\nURL: ${location.href}\nTexte (${offset}/${text.length}):\n${text.slice(offset,offset+size)}\nÉléments:\n${list.join('\n').slice(0,all?10000:6000)}`;
 }
-function info(id){const e=document.querySelector(`[data-orion="${+id}"]`);return e&&{type:e.type,label:(e.innerText||e.value||e.getAttribute('aria-label')||'').slice(0,80),auto:e.autocomplete||''}}
-function click(id){const e=document.querySelector(`[data-orion="${+id}"]`);e.scrollIntoView({block:'center'});e.click()}
+function info(id){const e=find(id);return e&&{href:e.closest('a[href]')?.href||'',type:e.type,name:[e.name,e.id,e.placeholder].join(' '),label:(e.innerText||e.value||e.getAttribute('aria-label')||'').slice(0,80),auto:e.autocomplete||''}}
+function click(id){const e=find(id);e.scrollIntoView({block:'center'});e.click()}
 function fill(id,v){
-  const e=document.querySelector(`[data-orion="${+id}"]`);e.scrollIntoView({block:'center'});e.focus();
-  if(e.isContentEditable){document.execCommand('selectAll');document.execCommand('insertText',false,v);return}
+  const e=find(id);e.scrollIntoView({block:'center'});e.focus();
+  if(e.isContentEditable){e.ownerDocument.execCommand('selectAll');e.ownerDocument.execCommand('insertText',false,v);return}
   const set=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value')?.set;
   set?set.call(e,v):e.value=v;
   for(const k of['input','change'])e.dispatchEvent(new Event(k,{bubbles:true}));
 }
 
 /* Actions */
-const SENSITIVE=/achet|payer|command|valider|confirm|supprim|envoyer|publier|r[ée]server|buy|pay|order|delete|send|publish|submit|book/i;
-async function guard(id,typing){
+const SENSITIVE=/achet|payer|command|valider|confirm|supprim|envoyer|publier|r[ée]server|buy|pay|order|delete|send|publish|submit|book|transf|r[ée]pondre|virement|forward|reply/i;
+
+/* Après lecture d'une messagerie ou d'une banque, toute sortie vers un autre site se confirme.
+   Protection dans le code : un e-mail piégé ne peut pas la désactiver. */
+let privateSite=localStorage.privateSite||'';
+const site=u=>{try{return new URL(u).hostname.split('.').slice(-2).join('.')}catch{return''}};
+const PRIVATE=/(^|\.)(web)?mail\.|zimbra|roundcube|outlook\.|proton\.me|banque|bank/i;
+function watch(){const u=active.view.getURL();try{if(PRIVATE.test(new URL(u).hostname)||/free\.fr\/.*mail/i.test(u)){privateSite=site(u);localStorage.privateSite=privateSite}}catch{}}
+const leaves=u=>!privateSite||!/^https?:/.test(u)||site(u)===privateSite||confirm(`Orion a lu des données privées sur ${privateSite}. Autoriser l’accès à ${u.slice(0,200)} ?`);
+const REFUSED='Refusé par l’utilisateur.';
+const secret=i=>i.type==='password'||/cc-|password|one-time-code/.test(i.auto)||/mot de passe|password|cvv|cvc|num[ée]ro de carte|iban|code (de )?(v[ée]rification|s[ée]curit[ée]|secret)|otp/i.test(i.label+' '+i.name);
+async function giveHand(why){log(why,'bot');hold(why);const me=runId;await human();if(me!==runId)throw Error('Mission arrêtée');return HANDED+await run({action:'read'})}
+async function guard(id){
   const i=await inPage(info,id);
   if(!i)throw Error('Élément introuvable');
-  if(typing&&(i.type==='password'||/cc-|password/.test(i.auto)))throw Error('Champ secret : demande à l’utilisateur de le remplir');
   return i;
 }
 async function run(a){
   let offset=0,all=false;
   switch(a.action){
-    case'goto':await active.view.loadURL(safeUrl(a.url)).catch(e=>{if(e.code!=='ERR_ABORTED')throw e});break;
+    case'goto':if(!leaves(safeUrl(a.url)))return REFUSED;await active.view.loadURL(safeUrl(a.url)).catch(e=>{if(e.code!=='ERR_ABORTED')throw e});break;
     case'click':{const i=await guard(a.id);
-      if(SENSITIVE.test(i.label)&&!confirm(`Autoriser Orion à cliquer sur « ${i.label} » ?`))return'Refusé par l’utilisateur.';
+      if(SENSITIVE.test(i.label)&&!confirm(`Autoriser Orion à cliquer sur « ${i.label} » ?`))return REFUSED;
+      if(i.href&&!leaves(i.href))return REFUSED;
       await inPage(click,a.id);break}
-    case'type':await guard(a.id,true);await inPage(fill,a.id,String(a.text));
+    case'type':{const i=await guard(a.id);
+      if(secret(i))return giveHand('Saisissez cette information sensible directement dans la page, puis cliquez sur « J’ai terminé, reprends ».');
+      if(!leaves(active.view.getURL()))return REFUSED;}
+      await inPage(fill,a.id,String(a.text));
       if(a.submit){
-        if(!confirmSubmit(await inPage(()=>document.activeElement?.form?.method||'')))return'Refusé par l’utilisateur.';
+        if(!confirmSubmit(await inPage(()=>docs().map(d=>d.activeElement?.form?.method).find(Boolean)||'')))return'Refusé par l’utilisateur.';
         active.view.focus();
         for(const [type,keyCode] of[['keyDown','Enter'],['char','\r'],['keyUp','Enter']])active.view.sendInputEvent({type,keyCode});
       }break;
@@ -83,18 +100,21 @@ async function run(a){
     case'back':active.view.goBack();break;
     case'read':offset=+a.offset||0;break;
     case'inspect':offset=+a.offset||0;all=true;break;
-    case'new_tab':newTab(a.url||HOME);break;
+    case'new_tab':if(a.url&&!leaves(safeUrl(a.url)))return REFUSED;newTab(a.url||HOME);break;
     case'switch_tab':show(tabs.find(t=>t.id===+a.tab)||active);break;
     case'close_tab':closeTab(tabs.find(t=>t.id===+a.tab));break;
-    case'note':{const t=String(a.text||'').slice(0,400);if(t&&!notes.some(n=>n.text===t))notes.push({id:Date.now()%1e7,text:t});notes=notes.slice(-80);saveMemory();return'Note enregistrée.'}
+    case'note':{const t=String(a.text||'').slice(0,400);if(/mot de passe|password|\b\d{6,8}\b/i.test(t))return'Refusé : ne jamais noter de secret ou de code.';if(t&&!notes.some(n=>n.text===t))notes.push({id:Date.now()%1e7,text:t});notes=notes.slice(-80);saveMemory();return'Note enregistrée.'}
     case'forget':notes=notes.filter(n=>n.id!==+a.id);saveMemory();return'Note supprimée.';
     case'todo_add':todos.push({id:Date.now()%1e7,text:String(a.text||'').slice(0,300)});todos=todos.slice(-40);saveMemory();return'Tâche ajoutée.';
     case'todo_done':todos=todos.filter(n=>n.id!==+a.id);saveMemory();return'Tâche terminée.';
     case'wait':await sleep(Math.min(+a.seconds||5,300)*1000);break;
     default:return'Action inconnue.';
   }
-  await settle();
-  return`<page>\n${await inPage(snapshot,offset,all)}\n</page>`;
+  await settle();watch();
+  const page=await inPage(snapshot,offset,all);
+  if(['goto','click','new_tab'].includes(a.action)&&/^\[\d+\] input:password/m.test(page))
+    return giveHand('Page de connexion : identifiez-vous vous-même, puis cliquez sur « J’ai terminé, reprends ».');
+  return`<page>\n${page}\n</page>`;
 }
 const confirmSubmit=method=>method!=='post'||confirm('Autoriser Orion à envoyer ce formulaire ?');
 
@@ -148,6 +168,8 @@ async function agent(){
   let errors=0;
   while(alive()){
     try{
+      if(!history.length&&!held&&active.ready&&active.view.getURL()!==HOME){
+        history.push({role:'assistant',content:'{"actions":[{"action":"read"}]}'},{role:'user',content:await run({action:'read'})})}
       if(held){await human();if(!alive())break;history.push({role:'assistant',content:'{"actions":[{"action":"handover"}]}'},{role:'user',content:HANDED+await run({action:'read'})})}
       const recent=history.slice(-8).map((m,i,all)=>({role:m.role,content:i<all.length-1?m.content.slice(0,400):m.content}));
       const asked=current;
@@ -195,16 +217,18 @@ async function agent(){
 const NAMES={goto:'Ouvre une page',click:'Clique',type:'Écrit',scroll:'Fait défiler',back:'Revient en arrière',read:'Lit la page',inspect:'Inspecte la page',new_tab:'Ouvre un onglet',switch_tab:'Change d’onglet',close_tab:'Ferme un onglet',wait:'Patiente',handover:'Vous passe la main',ask_user:'Pose une question'};
 const describe=a=>(NAMES[a.action]||a.action)+(a.url?' '+a.url.slice(0,80):a.id?' ['+a.id+']':'');
 
-const TAKE=/(prendre|prends|passe[- ]?moi|donne[- ]?moi|laisse[- ]?moi).{0,15}(contr[ôo]le|la main)/i;
-const BACK=/^\s*(c.?est (bon|fait)|j.?ai (fini|termin[ée])|reprends?|continue|ok|vas[- ]y)\b/i;
+const TAKE=/(prendre|prends|passe|donne|laisse|rends)[- ]?(moi)?\b.{0,25}(contr[ôo]le|la main|acc[èe]s (à|a) la (fen[êe]tre|page))|laisse[- ]?moi (inter+[ea]?agir|faire|me connecter|taper|saisir|cliquer|[ée]crire)|je (vais|veux|peux) (me connecter|le faire|taper|saisir).{0,20}(seule?|moi[- ]m[êe]me)|je (prends|reprends) la main/i;
+/* Message entier seulement : « c'est bon, donne-moi le code » est une nouvelle demande */
+const BACK=/^\s*(c.?est (bon|fait)|j.?ai (fini|termin[ée])|reprends?|continue|ok|vas[- ]y)\s*[.!]*\s*$/i;
+function takeOver(){log('Vous avez la main.','bot');hold('Vous avez la main. Orion est en pause.')}
 function stop(){running=false;runId++;abort?.abort();answer?.('Arrêt demandé.');answer=null;resume();log('Mission arrêtée.')}
 $('send').onclick=()=>{
   const v=$('task').value.trim();
   if(!v){if(running&&!held&&!answer)stop();return}
   if(!key()){$('keybox').hidden=false;return}
   $('task').value='';grow();log(v,'user');
-  if(TAKE.test(v)){log('Oui, je me mets en pause. Vous avez la main.','bot');hold('Vous avez la main. Orion est en pause.');return}
-  if(held){if(!BACK.test(v))current=v;log('Je reprends.','bot');resume();return}
+  if(v.length<150&&TAKE.test(v)){takeOver();return}
+  if(held){resume();if(running&&BACK.test(v))return}
   if(answer){const r=answer;answer=null;r(v);setBusy();return}
   current=v;
   if(!running){task=v;history=[];steps=steps.slice(-20)}
@@ -215,7 +239,8 @@ function grow(){const t=$('task');t.style.height='auto';t.style.height=Math.min(
 $('task').oninput=()=>{grow();if(running&&!held&&!answer){$('send').textContent=$('task').value.trim()?'↑':'■'}};
 $('task').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if($('task').value.trim())$('send').click()}};
 $('resume').onclick=resume;
-$('clear').onclick=()=>{if(running)stop();task=current='';history=[];steps=[];chat=[];delete localStorage.mission;delete localStorage.chat;$('log').textContent='';$('hero').hidden=false};
+$('take').onclick=()=>{if(!held)takeOver()};
+$('clear').onclick=()=>{if(running)stop();task=current='';history=[];steps=[];chat=[];privateSite='';delete localStorage.privateSite;delete localStorage.mission;delete localStorage.chat;$('log').textContent='';$('hero').hidden=false};
 $('memory').onclick=()=>$('drawer').hidden=!$('drawer').hidden;
 function peekFull(on){$('stage').classList.toggle('view',on);$('close').hidden=!on}
 $('full').onclick=()=>{if(!held)peekFull(true)};

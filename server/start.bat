@@ -1,7 +1,6 @@
 @echo off
 cd /d "%~dp0"
 set PARALLEL=1
-set MODEL=qwen/qwen3.5-9b
 set "PATH=%PATH%;%USERPROFILE%\.lmstudio\bin;%ProgramFiles%\Tailscale;%ProgramFiles%\nodejs"
 
 where lms >nul 2>&1 || (echo Ouvrez LM Studio une fois, puis relancez. & pause & exit /b 1)
@@ -10,10 +9,14 @@ where tailscale >nul 2>&1 || winget install -e --id Tailscale.Tailscale
 where node >nul 2>&1 || (echo Fermez cette fenetre et relancez le fichier. & pause & exit /b 1)
 
 echo --- Modele ---
-lms ls | findstr /i "qwen3.5-9b" >nul || lms get %MODEL% --yes
 lms server start --port 1234
-lms ps | findstr /i /c:"orion" >nul || lms load %MODEL% --identifier orion --context-length 16384 --gpu max --yes
+rem Cherche le nom exact du Qwen 3.5 9B Uncensored deja telecharge : aucune liste a choisir
+set "NAME="
+for /f "usebackq delims=" %%m in (`powershell -NoProfile -Command "(lms ls --json | ConvertFrom-Json) | Where-Object { ($_.modelKey + ' ' + $_.path) -match 'qwen3\.5-9b-uncensored-hauhaucs-aggressive' } | Select-Object -First 1 -ExpandProperty modelKey"`) do set "NAME=%%m"
+if not defined NAME (echo Modele Uncensored introuvable. Telechargez-le dans LM Studio puis relancez. & pause & exit /b 1)
+lms ps | findstr /i /c:"orion" >nul || lms load "%NAME%" --identifier orion --context-length 16384 --gpu max --yes
 lms ps | findstr /i /c:"orion" >nul || (echo Le modele n'a pas pu etre charge. & pause & exit /b 1)
+lms ps | findstr /i /c:"uncensored" >nul || (echo Un autre modele utilise deja le nom orion. Ejectez-le dans LM Studio puis relancez. & pause & exit /b 1)
 
 echo --- Tailscale : ouvrez le lien affiche pour lier votre compte ---
 tailscale up || (echo Connexion impossible. & pause & exit /b 1)
