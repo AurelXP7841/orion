@@ -31,6 +31,8 @@ MÉTHODE
 - « Je suis connecté » : la page est déjà là, poursuis avec read, sans recharger l'accueil.
 - Travaille en autonomie jusqu'au bout, sérieusement, sans confirmation inutile.
 - Si une action échoue deux fois, change d'approche. N'invente jamais un résultat.
+- Chaque action te renvoie déjà la page : n'utilise pas read juste après. Ne refais jamais un click qui n'a rien changé.
+- « tu as trouvé quoi ? », « alors ? » : réponds tout de suite par done avec ce que tu as déjà vu.
 - Pour une recherche, va sur https://www.bing.com/search?q=...
 - done contient la réponse complète et soignée, avec les adresses des sources si tu en as consulté.
 
