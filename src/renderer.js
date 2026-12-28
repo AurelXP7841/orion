@@ -75,7 +75,14 @@ function snapshot(offset,all){
   return `Titre: ${document.title}\nURL: ${location.href}\nTexte (${offset}/${text.length}):\n${text.slice(offset,offset+size)}\nÉléments:\n${list.join('\n').slice(0,all?10000:6000)}`;
 }
 function info(id){const e=find(id);return e&&{href:e.closest('a[href]')?.href||'',type:e.type,name:[e.name,e.id,e.placeholder].join(' '),label:(e.innerText||e.value||e.getAttribute('aria-label')||'').slice(0,80),auto:e.autocomplete||''}}
-function click(id){const e=find(id);e.scrollIntoView({block:'center'});e.click()}
+/* Certains sites (webmails, menus) ignorent click() seul : on simule aussi l'appui et le relâchement */
+function click(id){
+  const e=find(id);e.scrollIntoView({block:'center'});
+  const w=e.ownerDocument.defaultView;
+  for(const k of['pointerdown','mousedown','pointerup','mouseup'])
+    e.dispatchEvent(new(k[0]==='p'?w.PointerEvent:w.MouseEvent)(k,{bubbles:true,cancelable:true,view:w,button:0}));
+  e.click();
+}
 function fill(id,v){
   const e=find(id);e.scrollIntoView({block:'center'});e.focus();
   if(e.isContentEditable){e.ownerDocument.execCommand('selectAll');e.ownerDocument.execCommand('insertText',false,v);return}
@@ -171,11 +178,32 @@ const HANDED='L’utilisateur a pris la main puis te la rend. Page actuelle :\n'
 const persist=()=>localStorage.mission=JSON.stringify({task,current,steps,history:history.slice(-8)});
 const STAYS=['note','forget','todo_add','todo_done','type'];
 const list=a=>a.map(n=>`#${n.id} ${n.text}`).join('\n')||'aucune';
+/* Anti-boucle : compte les étapes qui n'apportent rien de nouveau */
+const WARN=2,FORCE=4,GIVE_UP=6,MAX_STEPS=40;
+function guardLoop(){
+  const seen=new Set();let stuck=0,last='',same=0,total=0;
+  return{
+    get stuck(){return stuck},
+    get total(){return total},
+    check(sig,out){
+      total++;
+      same=sig===last?same+1:0;last=sig;
+      /* les chiffres (heures, compteurs) ne comptent pas comme un changement */
+      const page=out.replace(/\d+/g,'');
+      const old=seen.has(page);seen.add(page);
+      stuck=old||same>=3?stuck+1:0;
+      return stuck;
+    }
+  };
+}
 async function agent(){
   const me=++runId,alive=()=>running&&me===runId;
   running=true;abort=new AbortController();setBusy();
-  let errors=0;
+  let errors=0,loop=guardLoop(),topic=current;
   while(alive()){
+    if(topic!==current){topic=current;loop=guardLoop()}
+    if(loop.stuck>=GIVE_UP||loop.total>=MAX_STEPS){
+      log('Je tourne en rond et je m’arrête : mes dernières actions n’ont rien apporté de nouveau. Dites-moi quoi essayer, ou cliquez sur « Prendre la main » pour me placer sur la bonne page.','bot');break}
     try{
       if(!history.length&&!held&&active.ready&&active.view.getURL()!==HOME){
         history.push({role:'assistant',content:'{"actions":[{"action":"read"}]}'},{role:'user',content:await run({action:'read'})})}
@@ -185,7 +213,7 @@ async function agent(){
       const talk=chat.filter(c=>c[0]!=='step').slice(-7).map(([c,t])=>`${c==='user'?'Utilisateur':'Orion'} : ${t.slice(0,c==='user'?500:900)}`).join('\n');
       const head=`DISCUSSION RÉCENTE:\n${talk}\nNOTES:\n${list(notes).slice(-5000)}\nTÂCHES À FAIRE:\n${list(todos).slice(-2000)}\n20 DERNIÈRES ÉTAPES:\n${steps.join('\n')||'aucune'}\nOnglets: ${tabs.map(t=>t.id+(t===active?'*':'')).join(', ')}`;
       const messages=[{role:'user',content:head},...recent],last=messages.at(-1);
-      messages[messages.length-1]={role:'user',content:`${last.content}\n\nMISSION: ${task.slice(0,2000)}\nDERNIER MESSAGE DE L’UTILISATEUR (prioritaire) : ${current.slice(0,2000)}\nRéponds à ce dernier message. Donne les prochaines actions.`};
+      messages[messages.length-1]={role:'user',content:`${last.content}\n\nMISSION: ${task.slice(0,2000)}\nDERNIER MESSAGE DE L’UTILISATEUR (prioritaire) : ${current.slice(0,2000)}\nRéponds à ce dernier message. Donne les prochaines actions.${loop.stuck>=FORCE?'\nSTOP : tu tournes en boucle. Réponds MAINTENANT par une seule action done : dis ce que tu as trouvé et ce qui bloque, sans rien inventer.':''}`};
       const d=await api({messages});
       if(!alive())break;
       if(asked!==current)continue; /* nouveau message reçu pendant la génération */
@@ -197,6 +225,9 @@ async function agent(){
           if(held){await human();result+=HANDED+await run({action:'read'});break}
           if(a.action==='done'){log(a.answer||'Terminé.','bot');steps.push('réponse donnée');done=true;break}
           if(!['note','forget','todo_add','todo_done'].includes(a.action))log(describe(a));
+          if(loop.stuck>=FORCE){loop.check('refus','refus');break} /* seul done est encore accepté */
+          const target=a.id?await inPage(info,a.id).then(i=>i?i.label+i.href:a.id):'';
+          const sig=[a.action,a.url,target,a.text,a.offset,a.direction,a.tab].join('|');
           let out;
           if(a.action==='handover'){const why=a.reason||'Orion a besoin de vous.';log(why,'bot');hold(why);await human();if(!alive())return;out=HANDED+await run({action:'read'})}
           else if(a.action==='ask_user'){
@@ -204,13 +235,21 @@ async function agent(){
             const reply=new Promise(r=>answer=r);setBusy();
             out='Réponse de l’utilisateur : '+await reply;
           }else out=await run(a);
-          steps.push(`${describe(a)} : ${out.startsWith('<page>')?'ok':out.slice(0,80)}`);
+          let n=0;
+          if(a.action==='handover'||a.action==='ask_user')loop=guardLoop();
+          else n=loop.check(sig,out);
+          steps.push(`${describe(a)} : ${n?'AUCUN RÉSULTAT NOUVEAU':out.startsWith('<page>')?'ok':out.slice(0,80)}`);
           result+=out+'\n';
+          if(n>=WARN){result+='ATTENTION : cette action n’apporte rien de nouveau. Ne la refais pas. Choisis un autre élément, inspect, goto, ou réponds par done.\n';break}
           if(!STAYS.includes(a.action)||a.submit)break;
         }
-      }catch(e){result+='Erreur : '+e.message;steps.push('erreur : '+e.message.slice(0,80))}
+      }catch(e){result+='Erreur : '+e.message;steps.push('erreur : '+e.message.slice(0,80));loop.check('erreur|'+e.message,'erreur '+e.message)}
+      if(!done&&loop.stuck>=FORCE)result+='Boucle détectée.';
       steps=steps.slice(-20);
-      history.push({role:'assistant',content:done?'{"actions":[{"action":"done"}]}':d.content},{role:'user',content:result||'ok'});history=history.slice(-8);persist();errors=0;
+      history.push({role:'assistant',content:done?'{"actions":[{"action":"done"}]}':d.content},{role:'user',content:result||'ok'});history=history.slice(-8);
+      /* en boucle, le modèle recopie ses réponses précédentes : on ne garde que la dernière */
+      if(loop.stuck>=WARN)history=history.slice(-2);
+      persist();errors=0;
       if(done&&asked===current)break;
     }catch(e){
       if(!alive())break;
