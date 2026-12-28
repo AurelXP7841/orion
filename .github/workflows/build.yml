@@ -21,7 +21,7 @@ jobs:
           URL=${URL%/}
           [[ "$URL" =~ ^https://[A-Za-z0-9.-]+\.ts\.net$ ]] || { echo "::error::Secret ORION_URL absent ou invalide"; exit 1; }
           [[ "$KEY" =~ ^[a-f0-9]*$ ]] || { echo "::error::Secret ORION_KEY invalide"; exit 1; }
-          MASK=$(printf %s "$KEY" | rev | base64 -w0)
+          MASK=$(node -p "Buffer.from([...process.env.KEY].reverse().join('')).toString('base64')")
           echo "window.ORION_URL='$URL';window.ORION_KEY=atob('$MASK').split('').reverse().join('');" > src/config.js
           npm version "1.0.${{ github.run_number }}" --no-git-tag-version
       - run: npm install
