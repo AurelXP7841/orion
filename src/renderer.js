@@ -176,7 +176,7 @@ async function api(body){
 
 /* Contrôle : l'aperçu passe en plein écran pendant que l'utilisateur a la main */
 function setBusy(){const stop=running&&!held&&!answer;$('send').textContent=stop?'■':'↑';$('send').title=stop?'Arrêter':'Envoyer';$('status').textContent=held?'En pause':running?'Orion travaille…':''}
-function hold(reason){held=true;peekFull(false);$('why').textContent=reason;$('banner').hidden=false;$('stage').classList.add('full');new Notification('Orion vous attend',{body:reason});setBusy()}
+function hold(reason){held=true;peekFull(false);$('why').textContent=reason;$('banner').hidden=false;$('stage').classList.add('full');new Notification('Orion vous attend',{body:reason,icon:'icon.png'});setBusy()}
 function resume(){held=false;$('banner').hidden=true;$('stage').classList.remove('full');release?.();release=null;setBusy()}
 const human=()=>held&&new Promise(r=>release=r);
 const HANDED='L’utilisateur a pris la main puis te la rend. Page actuelle :\n';
@@ -214,7 +214,7 @@ async function agent(){
           let out;
           if(a.action==='handover'){const why=a.reason||'Orion a besoin de vous.';log(why,'bot');hold(why);await human();if(!alive())return;out=HANDED+await run({action:'read'})}
           else if(a.action==='ask_user'){
-            log(a.question,'bot');new Notification('Orion a une question');
+            log(a.question,'bot');new Notification('Orion a une question',{icon:'icon.png'});
             const reply=new Promise(r=>answer=r);setBusy();
             out='Réponse de l’utilisateur : '+await reply;
           }else out=await run(a);

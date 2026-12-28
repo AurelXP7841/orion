@@ -19,12 +19,13 @@ function updates(){
   autoUpdater.on('error',e=>{win.setProgressBar(-1);console.error(e.message);if(accepted){accepted=false;dialog.showErrorBox('Mise à jour impossible',e.message)}});
   autoUpdater.checkForUpdates().catch(()=>{});
 }
+app.setAppUserModelId('app.orion.agent');
 app.whenReady().then(()=>{
   const web=session.fromPartition('persist:web');
   web.on('will-download',e=>e.preventDefault());
   web.setPermissionRequestHandler((w,p,cb)=>cb(false));
   powerSaveBlocker.start('prevent-app-suspension');
-  win=new BrowserWindow({width:1400,height:880,minWidth:1000,backgroundColor:'#101a33',autoHideMenuBar:true,
+  win=new BrowserWindow({width:1400,height:880,minWidth:1000,backgroundColor:'#101a33',icon:path.join(__dirname,process.platform==='win32'?'icon.ico':'icon.png'),autoHideMenuBar:true,
     webPreferences:{preload:path.join(__dirname,'preload.js'),webviewTag:true,backgroundThrottling:false}});
   win.loadFile(path.join(__dirname,'index.html'));
   updates();

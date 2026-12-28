@@ -1,6 +1,6 @@
 <!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self';style-src 'self' 'unsafe-inline';connect-src https: http://localhost:* http://127.0.0.1:*">
-<title>Orion</title><style>
+<title>Orion</title><link rel="icon" href="logo.svg"><style>
 :root{color-scheme:dark;--ink:#f3f5ff;--mute:#a7aecb;--glass:rgba(255,255,255,.07);--edge:rgba(255,255,255,.16);--shine:inset 0 1px 0 rgba(255,255,255,.22),0 12px 40px rgba(0,0,0,.35)}
 *{box-sizing:border-box;margin:0}
 body{height:100vh;overflow:hidden;color:var(--ink);font:15px/1.6 "Segoe UI Variable Text","Segoe UI",sans-serif;display:grid;grid-template-columns:240px 1fr;gap:12px;padding:12px;
@@ -10,7 +10,8 @@ button,input,textarea{font:inherit;color:inherit;background:var(--glass);border:
 button{cursor:pointer;transition:background .15s}button:hover{background:rgba(255,255,255,.16)}:focus-visible{outline:2px solid #b7c4ff;outline-offset:1px}
 [hidden]{display:none!important}
 aside{display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:26px;min-height:0}
-h1{font-size:22px;font-weight:600;margin:0 6px 8px}
+h1{font-size:22px;font-weight:600;margin:0 6px 8px;display:flex;align-items:center;gap:10px}h1 img{width:24px;height:24px}
+#hero img{display:block;width:56px;height:56px;margin:0 auto 14px}
 aside>button{text-align:left}
 .quota{margin-top:auto;font-size:12px;color:var(--mute);padding:0 6px}
 #track{height:4px;background:var(--glass);border-radius:4px;margin-bottom:8px;overflow:hidden}#fill{height:100%;width:0;background:#b7c4ff}
@@ -52,7 +53,7 @@ webview{position:absolute;inset:0;visibility:hidden}webview.on{visibility:visibl
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <aside class="glass">
-  <h1>Orion</h1>
+  <h1><img src="logo.svg" alt=""> Orion</h1>
   <button id="clear">Nouvelle discussion</button>
   <button id="memory">Notes et tâches</button>
   <button id="take">Prendre la main</button>
@@ -61,7 +62,7 @@ webview{position:absolute;inset:0;visibility:hidden}webview.on{visibility:visibl
   <div class="quota"><div id="track"><div id="fill"></div></div><span id="gauge"></span></div>
 </aside>
 <main>
-  <div id="scroll"><div class="col"><div id="hero">Qu’est-ce que je fais pour vous ?</div><div id="log"></div></div></div>
+  <div id="scroll"><div class="col"><div id="hero"><img src="logo.svg" alt="">Qu’est-ce que je fais pour vous ?</div><div id="log"></div></div></div>
   <div id="dock" class="col">
     <div id="status" role="status"></div>
     <div id="keybox" hidden><input id="key" type="password" placeholder="Clé d’accès"><button id="savekey">Enregistrer</button></div>
