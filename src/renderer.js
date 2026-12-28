@@ -243,7 +243,7 @@ function renderMemory(){
 }
 
 /* Serveur */
-let quota=load('quota',{used:0,limit:5e10,reset:0}),held=false,release;
+let quota=load('quota',{used:0,limit:5e7,reset:0}),held=false,release;
 const key=()=>ORION_KEY||localStorage.key||'';
 const hour=t=>new Date(t).toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'});
 function count(d){

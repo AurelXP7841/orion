@@ -12,8 +12,8 @@ const act={type:'object',properties:{action:{type:'string',enum:['goto','click',
   url:{type:'string'},id:{type:'integer'},text:{type:'string'},submit:{type:'boolean'},direction:{type:'string'},offset:{type:'integer'},tab:{type:'integer'},seconds:{type:'integer'},question:{type:'string'},reason:{type:'string'},answer:{type:'string'}},required:['action']};
 const schema={type:'object',properties:{pensee:{type:'string',maxLength:300},actions:{type:'array',items:act,minItems:1,maxItems:5}},required:['pensee','actions']};
 
-/* Limite : 50 000 millions de tokens par IP et par tranche de 5 h */
-const LIMIT=50_000_000_000,SPAN=5*3600*1000;
+/* Limite : 50 millions de tokens par IP et par tranche de 5 h */
+const LIMIT=50_000_000,SPAN=5*3600*1000;
 let usage={};
 try{usage=JSON.parse(fs.readFileSync(file('usage.json'),'utf8'))}catch{}
 /* Tailscale Funnel transmet la vraie adresse dans X-Forwarded-For */
