@@ -2,3 +2,4 @@ server/cle.txt
 node_modules/
 dist/
 server/usage.json
+server/voix-*.mp3
