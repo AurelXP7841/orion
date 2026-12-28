@@ -1,0 +1,40 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';style-src 'self' 'unsafe-inline';connect-src https: http://localhost:* http://127.0.0.1:*">
+<title>Orion</title><style>
+:root{--night:#101a33;--panel:#17233f;--line:#2b3a60;--ink:#e8edfa;--mute:#95a3c6;--star:#ffcf6b}
+*{box-sizing:border-box;margin:0}
+body{height:100vh;display:grid;grid-template-columns:380px 1fr;background:var(--night);color:var(--ink);font:14px/1.5 "Segoe UI Variable Text","Segoe UI",sans-serif}
+aside{display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--line);padding:16px;gap:12px}
+h1{font:600 26px "Sitka Display",Georgia,serif;display:flex;justify-content:space-between;align-items:center}
+button,input,textarea{font:inherit;color:inherit;background:var(--night);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+button{cursor:pointer}button:hover{border-color:var(--star)}:focus-visible{outline:2px solid var(--star)}
+.primary{background:var(--star);border-color:var(--star);color:var(--night);font-weight:600}
+#track{height:10px;background:var(--night);border-radius:9px;overflow:hidden;margin:4px 0}
+#fill{height:100%;width:100%;background:var(--star);transition:width 2.5s ease-out,background .5s}
+#fill.low{background:#ff7a6b}
+small{color:var(--mute)}
+#log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.user{align-self:flex-end;background:var(--line);padding:8px 12px;border-radius:12px 12px 2px 12px}
+.step{color:var(--mute);border-left:2px solid var(--line);padding-left:10px;font-size:13px}
+.bot{border-left:2px solid var(--star);padding-left:10px}
+.row{display:flex;gap:8px}.row>input{flex:1;min-width:0}
+details input{width:100%;margin-top:6px}
+main{display:flex;flex-direction:column;min-width:0}
+nav{display:flex;gap:4px;padding:8px 8px 0;overflow-x:auto}
+nav button{max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
+nav button.on{border-color:var(--star)}
+#bar{padding:8px}#views{flex:1;position:relative;background:#fff}
+webview{position:absolute;inset:0;visibility:hidden}webview.on{visibility:visible}
+[hidden]{display:none!important}#banner{border:2px solid var(--star);border-radius:8px;padding:12px}#banner p{margin-bottom:8px}
+</style></head><body>
+<aside>
+  <h1>Orion <button id="clear">Nouvelle tâche</button></h1>
+  <small id="gauge">Aucun token utilisé.</small>
+  <div id="keybox" class="row" hidden><input id="key" type="password" placeholder="Clé d'accès"><button id="savekey">Enregistrer</button></div>
+  <div id="log"><div class="bot">Décrivez la mission. Je navigue, je prends des notes et je vous demande avant toute action sensible.</div></div>
+  <div id="banner" hidden><p id="why"></p><button id="resume" class="primary">J'ai terminé, continue</button></div>
+  <textarea id="task" rows="3" placeholder="Ex. : compare trois aspirateurs robots à moins de 300 €"></textarea>
+  <div class="row"><button id="send" class="primary">Lancer</button><button id="hand">Prendre la main</button><button id="stop">Arrêter</button></div>
+</aside>
+<main><nav id="tabs"></nav><div id="bar" class="row"><button id="back" aria-label="Retour">←</button><input id="url" placeholder="Adresse"><button id="plus">Nouvel onglet</button></div><div id="views"></div></main>
+<script src="config.js"></script><script src="renderer.js"></script></body></html>

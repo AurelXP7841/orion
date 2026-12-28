@@ -1,0 +1,17 @@
+{
+  "name": "orion",
+  "productName": "Orion",
+  "version": "1.0.0",
+  "description": "Agent de navigation Orion",
+  "author": "Orion",
+  "main": "src/main.js",
+  "scripts": { "start": "electron .", "dist": "electron-builder --win" },
+  "devDependencies": { "electron": "^43.0.0", "electron-builder": "^26.0.0" },
+  "build": {
+    "appId": "app.orion.agent",
+    "files": ["src/**", "package.json"],
+    "win": { "target": "nsis-web" },
+    "nsisWeb": { "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "publish": { "provider": "github", "releaseType": "release" }
+  }
+}
