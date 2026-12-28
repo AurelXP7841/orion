@@ -243,7 +243,7 @@ function renderMemory(){
 }
 
 /* Serveur */
-let quota=load('quota',{used:0,limit:1e7,reset:0}),held=false,release;
+let quota=load('quota',{used:0,limit:5e10,reset:0}),held=false,release;
 const key=()=>ORION_KEY||localStorage.key||'';
 const hour=t=>new Date(t).toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'});
 function count(d){
@@ -350,7 +350,7 @@ async function agent(){
     }catch(e){
       if(!alive())break;
       if(e.status===401){log('Clé refusée. Entrez la bonne clé.','bot');$('keybox').hidden=false;break}
-      if(e.status===429){log(`Limite de 10 millions de tokens atteinte. Reprise possible à ${hour(e.reset)}.`,'bot');break}
+      if(e.status===429){log(`Limite de tokens atteinte. Reprise possible à ${hour(e.reset)}.`,'bot');break}
       $('status').textContent='Serveur indisponible, nouvel essai…';
       await sleep(Math.min(++errors*5,60)*1000);
     }
