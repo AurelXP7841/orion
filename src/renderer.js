@@ -85,16 +85,7 @@ function fill(id,v){
 }
 
 /* Actions */
-const SENSITIVE=/achet|payer|command|valider|confirm|supprim|envoyer|publier|r[ée]server|buy|pay|order|delete|send|publish|submit|book|transf|r[ée]pondre|virement|forward|reply/i;
 
-/* Après lecture d'une messagerie ou d'une banque, toute sortie vers un autre site se confirme.
-   Protection dans le code : un e-mail piégé ne peut pas la désactiver. */
-let privateSite=localStorage.privateSite||'';
-const site=u=>{try{return new URL(u).hostname.split('.').slice(-2).join('.')}catch{return''}};
-const PRIVATE=/(^|\.)(web)?mail\.|zimbra|roundcube|outlook\.|proton\.me|banque|bank/i;
-function watch(){const u=active.view.getURL();try{if(PRIVATE.test(new URL(u).hostname)||/free\.fr\/.*mail/i.test(u)){privateSite=site(u);localStorage.privateSite=privateSite}}catch{}}
-const leaves=u=>!privateSite||!/^https?:/.test(u)||site(u)===privateSite||confirm(`Orion a lu des données privées sur ${privateSite}. Autoriser l’accès à ${u.slice(0,200)} ?`);
-const REFUSED='Refusé par l’utilisateur.';
 const secret=i=>i.type==='password'||/cc-|password|one-time-code/.test(i.auto)||/mot de passe|password|cvv|cvc|num[ée]ro de carte|iban|code (de )?(v[ée]rification|s[ée]curit[ée]|secret)|otp/i.test(i.label+' '+i.name);
 async function giveHand(why){log(why,'bot');hold(why);const me=runId;await human();if(me!==runId)throw Error('Mission arrêtée');return HANDED+await run({action:'read'})}
 async function guard(id){
@@ -105,17 +96,13 @@ async function guard(id){
 async function run(a){
   let offset=0,all=false;
   switch(a.action){
-    case'goto':if(!leaves(safeUrl(a.url)))return REFUSED;await active.view.loadURL(safeUrl(a.url)).catch(e=>{if(e.code!=='ERR_ABORTED')throw e});break;
-    case'click':{const i=await guard(a.id);
-      if(SENSITIVE.test(i.label)&&!confirm(`Autoriser Orion à cliquer sur « ${i.label} » ?`))return REFUSED;
-      if(i.href&&!leaves(i.href))return REFUSED;
+    case'goto':await active.view.loadURL(safeUrl(a.url)).catch(e=>{if(e.code!=='ERR_ABORTED')throw e});break;
+    case'click':{await guard(a.id);
       await inPage(click,a.id);break}
     case'type':{const i=await guard(a.id);
-      if(secret(i))return giveHand('Saisissez cette information sensible directement dans la page, puis cliquez sur « J’ai terminé, reprends ».');
-      if(!leaves(active.view.getURL()))return REFUSED;}
+      if(secret(i))return giveHand('Saisissez cette information sensible directement dans la page, puis cliquez sur « J’ai terminé, reprends ».');}
       await inPage(fill,a.id,String(a.text));
       if(a.submit){
-        if(!confirmSubmit(await inPage(()=>docs().map(d=>d.activeElement?.form?.method).find(Boolean)||'')))return'Refusé par l’utilisateur.';
         active.view.focus();
         for(const [type,keyCode] of[['keyDown','Enter'],['char','\r'],['keyUp','Enter']])active.view.sendInputEvent({type,keyCode});
       }break;
@@ -123,7 +110,7 @@ async function run(a){
     case'back':active.view.goBack();break;
     case'read':offset=+a.offset||0;break;
     case'inspect':offset=+a.offset||0;all=true;break;
-    case'new_tab':if(a.url&&!leaves(safeUrl(a.url)))return REFUSED;newTab(a.url||HOME);break;
+    case'new_tab':newTab(a.url||HOME);break;
     case'switch_tab':show(tabs.find(t=>t.id===+a.tab)||active);break;
     case'close_tab':closeTab(tabs.find(t=>t.id===+a.tab));break;
     case'note':{const t=String(a.text||'').slice(0,400);if(/mot de passe|password|\b\d{6,8}\b/i.test(t))return'Refusé : ne jamais noter de secret ou de code.';if(t&&!notes.some(n=>n.text===t))notes.push({id:Date.now()%1e7,text:t});notes=notes.slice(-80);saveMemory();return'Note enregistrée.'}
@@ -133,13 +120,12 @@ async function run(a){
     case'wait':await sleep(Math.min(+a.seconds||5,300)*1000);break;
     default:return'Action inconnue.';
   }
-  await settle();watch();
+  await settle();
   const page=await inPage(snapshot,offset,all);
   if(['goto','click','new_tab'].includes(a.action)&&/^\[\d+\] input:password/m.test(page))
     return giveHand('Page de connexion : identifiez-vous vous-même, puis cliquez sur « J’ai terminé, reprends ».');
   return`<page>\n${page}\n</page>`;
 }
-const confirmSubmit=method=>method!=='post'||confirm('Autoriser Orion à envoyer ce formulaire ?');
 
 /* Mémoire : notes et tâches, conservées entre les discussions */
 function saveMemory(){localStorage.notes=JSON.stringify(notes);localStorage.todos=JSON.stringify(todos);renderMemory()}
@@ -263,7 +249,7 @@ $('task').oninput=()=>{grow();if(running&&!held&&!answer){$('send').textContent=
 $('task').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if($('task').value.trim())$('send').click()}};
 $('resume').onclick=resume;
 $('take').onclick=()=>{if(!held)takeOver()};
-$('clear').onclick=()=>{if(running)stop();task=current='';history=[];steps=[];chat=[];privateSite='';delete localStorage.privateSite;delete localStorage.mission;delete localStorage.chat;$('log').textContent='';$('hero').hidden=false};
+$('clear').onclick=()=>{if(running)stop();task=current='';history=[];steps=[];chat=[];delete localStorage.mission;delete localStorage.chat;$('log').textContent='';$('hero').hidden=false};
 $('memory').onclick=()=>$('drawer').hidden=!$('drawer').hidden;
 function peekFull(on){$('stage').classList.toggle('view',on);$('close').hidden=!on}
 $('full').onclick=()=>{if(!held)peekFull(true)};
