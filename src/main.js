@@ -1,5 +1,24 @@
-const {app,BrowserWindow,session,powerSaveBlocker}=require('electron'),path=require('path');
+const {app,BrowserWindow,session,powerSaveBlocker,dialog}=require('electron'),path=require('path');
 let win;
+const {autoUpdater}=require('electron-updater');
+/* Mises à jour : vérifiées à chaque démarrage, installées seulement si l'utilisateur accepte */
+function updates(){
+  if(!app.isPackaged)return;
+  const ask=(message,yes)=>dialog.showMessageBox(win,{type:'info',message,buttons:[yes,'Plus tard'],defaultId:0,cancelId:1}).then(r=>r.response===0);
+  let accepted=false;
+  autoUpdater.autoDownload=false;
+  autoUpdater.on('update-available',async i=>{
+    if(!await ask(`Orion ${i.version} est disponible. La télécharger ?`,'Mettre à jour'))return;
+    accepted=true;autoUpdater.downloadUpdate().catch(()=>{});
+  });
+  autoUpdater.on('download-progress',p=>win.setProgressBar(p.percent/100));
+  autoUpdater.on('update-downloaded',async()=>{
+    win.setProgressBar(-1);
+    if(await ask('Mise à jour prête. Redémarrer Orion maintenant ?','Redémarrer'))autoUpdater.quitAndInstall();
+  });
+  autoUpdater.on('error',e=>{win.setProgressBar(-1);console.error(e.message);if(accepted){accepted=false;dialog.showErrorBox('Mise à jour impossible',e.message)}});
+  autoUpdater.checkForUpdates().catch(()=>{});
+}
 app.whenReady().then(()=>{
   const web=session.fromPartition('persist:web');
   web.on('will-download',e=>e.preventDefault());
@@ -8,6 +27,7 @@ app.whenReady().then(()=>{
   win=new BrowserWindow({width:1400,height:880,minWidth:1000,backgroundColor:'#101a33',autoHideMenuBar:true,
     webPreferences:{preload:path.join(__dirname,'preload.js'),webviewTag:true,backgroundThrottling:false}});
   win.loadFile(path.join(__dirname,'index.html'));
+  updates();
 });
 app.on('web-contents-created',(e,wc)=>{
   if(wc.getType()!=='webview')return;
