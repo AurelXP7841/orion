@@ -4,7 +4,30 @@ const load=(k,d)=>{try{return JSON.parse(localStorage[k])??d}catch{return d}};
 let tabs=[],active,nextId=1,history=[],steps=[],task='',current='',running=false,abort,answer,runId=0;
 let notes=load('notes',[]),todos=load('todos',[]),chat=load('chat',[]);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-function bubble(text,cls){const d=document.createElement('div');d.className=cls;d.textContent=text;$('log').append(d);$('hero').hidden=true;$('scroll').scrollTop=$('scroll').scrollHeight}
+/* Mise en forme des réponses (gras, italique, code, titres, citations), sans innerHTML */
+const MARK=/\*\*\*(?=\S)(.+?\S)\*\*\*|\*\*(?=\S)(.*?\S)\*\*|\*(?=[^\s*])([^*\n]*?[^\s*])\*|`([^`\n]+)`/g;
+function rich(el,text){
+  let last=0;
+  for(const m of text.matchAll(MARK)){
+    const node=document.createElement(m[1]?'strong':m[2]?'strong':m[3]?'em':'code');
+    el.append(text.slice(last,m.index));
+    if(m[4])node.textContent=m[4];
+    else if(m[1]){const i=document.createElement('em');rich(i,m[1]);node.append(i)}
+    else rich(node,m[2]||m[3]);
+    el.append(node);last=m.index+m[0].length;
+  }
+  el.append(text.slice(last));
+}
+function format(el,text){
+  const lines=text.split('\n');
+  lines.forEach((line,i)=>{
+    const m=line.match(/^(#{1,6}|>)\s+(.*)$/),box=m?document.createElement('span'):el;
+    if(m){box.className=m[1]==='>'?'quote':'title';el.append(box)}
+    rich(box,m?m[2]:line);
+    if(!m&&i<lines.length-1)el.append('\n');
+  });
+}
+function bubble(text,cls){const d=document.createElement('div');d.className=cls;cls==='bot'?format(d,text):d.textContent=text;$('log').append(d);$('hero').hidden=true;$('scroll').scrollTop=$('scroll').scrollHeight}
 function log(text,cls='step'){chat.push([cls,text]);chat=chat.slice(-200);localStorage.chat=JSON.stringify(chat);bubble(text,cls)}
 
 /* Onglets */
